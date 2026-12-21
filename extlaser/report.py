@@ -34,7 +34,7 @@ def bom_markdown(m: Machine) -> str:
             by_kind[part.kind].append((part.part_number, part, n))
     for rows in by_kind.values():
         rows.sort(key=lambda r: r[0])
-    out = [f"# Bill of materials: {m.id}", "", f"Work area {L.X:g} x {L.Y:g} x {L.Z:g} mm, {L.spec.tube_power} W tube.  Envelope {L.Lx_o:g} x {L.Ly_o:g} x {L.H:g} mm.", ""]
+    out = [f"# Bill of materials: {m.id}", "", f"Work area {L.X:g} x {L.Y:g} x {L.Z:g} mm, {L.spec.tube_power} W tube.  Envelope {L.Lx_o:g} x {L.Ly_o:g} x {L.standing_height:g} mm.", ""]
     out += ["## Extrusion to cut", ""]
     out.append(_table(["Part number", "Profile", "Length", "Qty", "Total"], [[pn, p.title.split(" x ")[0], f"{float(p.name.split('_')[-1]):g} mm", n, f"{float(p.name.split('_')[-1]) * n / 1000:.2f} m"] for pn, p, n in by_kind["extrusion"]]))
     out += ["", "Which members take which length:", ""]
@@ -92,7 +92,7 @@ def summary(m: Machine, verification: dict | None, renders: list | None) -> dict
     return {
         "machine": m.id,
         "spec": m.spec.to_dict(),
-        "envelope_mm": [L.Lx_o, L.Ly_o, L.H],
+        "envelope_mm": [L.Lx_o, L.Ly_o, L.standing_height],
         "clear_inside_mm": [L.Lx_in, L.Ly_in, L.H_in],
         "work_area_mm": [L.X, L.Y, L.Z],
         "bed_height_mm": L.z_bed,

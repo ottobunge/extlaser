@@ -50,10 +50,13 @@ build/lc400x300x50-50w/
 
 * **Frame**: 2020 and 2040 aluminium extrusion with inside corner brackets, the way Voron printers are built, so every panel is a flat plywood sheet with holes on the slot lines and no folds. The front wall is the door, on a lift-off hinge, with a window over the bed: a 3 mm acrylic pane held on the door's inside by plywood strips.
 * **Motion**. The X belt's front strand grips the head. On each Y belt, both ends of the same strand seat against a 3 mm web in the clamp under the moving joint plate. The other strand runs freely through the block. The default cut lengths are 1,076.3 mm for X and 885.3 mm for each Y belt. Focus (Z) uses a NEMA17, a T8 lead screw and a guide rod.
+* **Homing**. The west belt clamp trips X at the west end of the gantry beam. The left joint plate trips Y at the front of the left rail. The lens carriage trips Z at the top of its travel, against a switch hanging from the head shelf. Use these switches for homing and configure software travel limits for all three axes.
+* **Door interlock**. The AZ15 body hangs below the front top rail near the right end. Its B1 key mounts on the inside of the door at the top latch edge. Wire the interlock to disable laser firing when the door opens, with axis motion remaining available. The CAD shows placement only.
+* **Feet**. Four 40 × 15 mm rubber feet seat beneath the base on through-studs and steel spacers. They raise the underside of the frame 15 mm above the floor.
 * **Optics**: the tube along the rear wall on printed cradles, three 20 mm silicon mirrors on printed mounts (fixed, on the gantry, on the head), a lens tube and an air nozzle.
 * **Electronics**. A BIGTREETECH Octopus (CB1), a 24 V PSU and the laser PSU sit in a bay under the deck.
 
-The default assembly places 64 distinct parts in 158 occurrences, including the three belts and their idler axle screws. The BOM also lists hardware and equipment such as T-nuts, wiring and the chiller. [Design notes](docs/design.md)
+The default assembly places 76 distinct parts in 184 occurrences, including the belts, home switches, door interlock and feet. The BOM also lists hardware and equipment such as T-nuts, wiring and the chiller. [Design notes](docs/design.md)
 
 ## How it is checked
 
@@ -69,7 +72,7 @@ The default assembly places 64 distinct parts in 158 occurrences, including the 
 * the machine is one connected thing: no part floats free of the rest (parts within 0.6 mm of each other count as touching);
 * every picture holds its whole machine: the camera is worked out from what the kernel measures, and the picture's own pixels are read back to confirm nothing ran off an edge.
 
-For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 155 checked bodies form one connected group. The three belts are rigid home-pose representations and are excluded from the motion and support checks. `reports/summary.json` lists those exclusions.
+For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 181 checked bodies form one connected group. The three belts are rigid home-pose representations and are excluded from the motion and support checks. `reports/summary.json` lists those exclusions.
 
 `task test:all` runs the same build on a 150 x 150 x 20 mm machine and checks its ten pictures too.
 

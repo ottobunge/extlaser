@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass
 
 from .dsl import ROT, axis_angle
-from .layout import Layout
+from .layout import AZ15, FOOT, Layout, ceil_to
 
 C45 = math.sqrt(0.5)
 
@@ -91,6 +91,11 @@ class Assembly:
         # --- the static frame.  The base panel is first: every joint on the frame refers to it.
         A(None, "base_panel", "base", (-(Li / 2 + 6), yf - 6, L.z_base))
         A(None, "deck_panel", "deck", (-(Li / 2 + 6), yf - 6, zd - t))
+        for i, (x, y) in enumerate(L.feet(), 1):
+            A(None, "rubber_foot", f"foot_{i}", (x, y, 0))
+            A(None, "foot_spacer", f"foot_spacer_{i}", (x, y, 0))
+            A(None, "foot_washer", f"foot_washer_{i}", (x, y, L.z_base + t))
+            A(None, "foot_nut", f"foot_nut_{i}", (x, y, L.z_base + t + FOOT["washer_t"]))
         for m in L.members:  # the gantry beam is the one member that moves: it is in its own group below
             if m.group == "frame":
                 A(None, f"ext_{m.profile}_{m.length:g}", m.name, m.centre, m.rot)
@@ -191,6 +196,17 @@ class Assembly:
         for i, xh in enumerate(L.hinge_x()):
             A("door", "door_hinge_leaf", f"hinge_leaf_{i + 1}", (xh, yf - 31, 8))
 
+        for axis, group in (("x", "gantry"), ("y", None), ("z", "head")):
+            stop = L.endstop(axis)
+            bracket = f"limit_bracket_{axis}"
+            A(group, bracket, bracket, stop["origin"])
+            A(group, "kw12_switch", f"limit_{axis}", stop["origin"], stop["rot"])
+        interlock = L.interlock()
+        A(None, "interlock_frame_bracket", "interlock_frame_bracket", interlock["body"])
+        A(None, "az15_body", "interlock_body", interlock["body"], interlock["rot"])
+        A("door", "interlock_key_bracket", "interlock_key_bracket", interlock["key"])
+        A("door", "az15_key", "interlock_key", interlock["key"], interlock["rot"])
+
     # ------------------------------------------------------------------ joints
     def joints(self) -> list[dict]:
         """One joint per moving group; frames are given in world coordinates at the home pose."""
@@ -208,7 +224,7 @@ class Assembly:
         L = self.L
         n_h, n_guard = 2 * len(L.hanger_y()), len(L.guard_holders())
         rails = rail_holes(L.Lr_y) * 2 + rail_holes(L.Lr_x)
-        m4_tnuts = 2 * 2 + 4 + 2 + 2 * len(L.hinge_x()) + 2 * n_h + L.n_panel_screws + 2 * n_guard
+        m4_tnuts = 2 * 2 + 4 + 2 + 2 * len(L.hinge_x()) + 2 * n_h + L.n_panel_screws + 2 * n_guard + 2
         pedestal_screw_length = math.ceil((L.panel_t + 12) / 5) * 5
         win = L.window()
         return [
@@ -216,14 +232,14 @@ class Assembly:
             ("HWR-M5-10", "M5 x 10 button head screw", str(2 * L.n_brackets), "brackets"),
             ("HWR-M5-16", "M5 x 16 button head screw", "10", "motor and M1 towers (6), tube cradles (4)"),
             ("HWR-M5-80", "M5 x 80 socket head screw", "8", "end stacks through the deck"),
-            ("HWR-TNUT-M4", "M4 T-nut for 2020", str(m4_tnuts), "X drive mounts, joint plates, M2 bracket, hinges, hangers, walls, guard"),
+            ("HWR-TNUT-M4", "M4 T-nut for 2020", str(m4_tnuts), "X drive mounts, joint plates, M2 bracket, hinges, hangers, walls, guard, interlock frame bracket"),
             ("HWR-M4-10", "M4 x 10 button head screw", str(m4_tnuts - L.n_panel_screws - 2 * n_guard), "into the T-nuts"),
             ("HWR-M4-12", "M4 x 12 countersunk screw", str(L.n_panel_screws + 2 * n_guard + 3), "walls and lid to the frame, guard holders, guard"),
             ("HWR-M4-16", "M4 x 16 countersunk screw and M4 nut", str(2 * n_h), "hanger flanges, up into the deck"),
             ("HWR-M4-16-CLAMP", "M4 x 16 socket head screw", "4", "Y belt clamps to joint plates"),
             (f"HWR-M4-{pedestal_screw_length}-PED", f"M4 x {pedestal_screw_length} socket head screw and M4 nut", "4", "Y idler pedestals through the deck"),
             ("HWR-M4-W8", "M4 washer, 8 mm outside diameter", "6", "Y pedestal and X idler mount slots"),
-            ("HWR-TNUT-M3", "M3 T-nut for 2020", str(rails), "rail mounting"),
+            ("HWR-TNUT-M3", "M3 T-nut for 2020", str(rails + 1), "rail mounting and X home switch bracket"),
             ("HWR-M3-6", "M3 x 6 socket head screw", str(rails), "rail mounting"),
             ("HWR-M3-8", "M3 x 8 socket head screw", "28", "carriage blocks (12), motors (16)"),
             ("HWR-M3-16", "M3 x 16 socket head screw and M3 nut", "4", "X belt clamp feet to the head"),
@@ -234,12 +250,16 @@ class Assembly:
             ("HWR-M5-RACE-W", f"M5 inner-race washer, {L.idler_race_washer:g} mm", "3", "under the Y axle heads and above the X axle nut; size OD to the bearing inner race"),
             (f"HWR-M4-{win['screw_length']:g}-WIN", f"M4 x {win['screw_length']:g} button head screw and M4 nut", str(len(win["screws"])), "door window: through the door, the pane and its strips"),
             ("HWR-M4-12-MNT", "M4 x 12 socket head screw and M4 nut", "8", "mirror mounts M1, M2 (2 each) and M3 (4)"),
-            ("HWR-FEET", "Rubber feet with M8 stud", "4", "under the bottom rails"),
+            ("HWR-M2-10-LIMIT", "M2 x 10 pan head screw", "2", "X switch to its printed bracket"),
+            ("HWR-M2-16-LIMIT", "M2 x 16 pan head screw, washer and nut", "4", "Y and Z switches to their slotted brackets"),
+            ("HWR-M3-10-LIMIT", "M3 x 10 socket head screw", "1", "X home switch bracket into the beam's top slot"),
+            ("HWR-M3-8-LIMIT", "M3 x 8 pan head screw", "2", "Z home switch bracket to the shelf"),
+            (f"HWR-M4-{ceil_to(L.panel_t + 10, 5):g}-LIMIT", f"M4 x {ceil_to(L.panel_t + 10, 5):g} screw, nut and washer", "2", "Y home switch bracket through the deck"),
+            ("HWR-M5-45-AZ15", "M5 x 45 screw, nut and washer", "2", f"through the {AZ15['height']:g} mm interlock body into the frame bracket"),
+            ("HWR-M4-AZ15-KEY", "Tamper-resistant M4 through-screw, washer and locknut", "2", "actuator and its wedge to the door"),
             ("PUR-CHILLER", "CW-3000 water chiller and 6 mm hose", "1", "cools the tube"),
             ("PUR-AIRPUMP", "Air pump, 6 mm hose and a valve", "1", "air assist"),
             ("PUR-EXHAUST", "Extractor fan, 100 mm, with 2 m of duct", "1", "fume extraction"),
-            ("PUR-INTERLOCK", "Door interlock switch", "1", "cuts laser firing unless the door is shut"),
-            ("PUR-ENDSTOPS", "Endstop switch (or sensorless homing on X and Y)", "3", "X, Y and Z homing"),
             ("PUR-STRAPS", "Tube strap (nylon loop)", "2", "hold the tube on its cradles"),
             ("HWR-WIRING", "Mains inlet, switch, cable, ties", "1", "set"),
         ]

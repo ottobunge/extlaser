@@ -162,6 +162,50 @@ does not depend on anything in the bay.
 Brackets standing on the bottom rails are notched out of the base panel; the
 deck and base are notched at the posts' corners.
 
+The four Ø40 × 15 mm rubber feet have M8 × 40 studs. A 20 mm steel spacer
+on each stud spans from the rubber to the underside of the base panel,
+which rests on top of the bottom rails. Insert the studs through the base
+and fit a flat washer and thin M8 nut from the bay. Each stud is 11.5 mm
+from the inner face of its side rail and 31.5 mm inboard of the end rail's
+inner face. Those offsets clear the corner brackets and leave room for a
+socket. The frame underside stays at CAD Z = 0 and the four floor faces
+are at Z = −15 mm. The default nominal envelope is 1160 × 625 × 425 mm.
+Place the front of the frame near the bench edge if opening the door to
+95°, where the far edge can swing below the feet.
+[Foot dimensions](https://www.barnwell.co.uk/products/machinery-feet)
+
+## Home switches and door interlock
+
+| Axis | KW12-3 mounting point | Striker at home |
+| --- | --- | --- |
+| X | West end of the beam, on a bracket screwed into the top slot. The bracket puts the switch forward of the beam and to the side of the belt runs. | The west belt clamp rolls onto the lever at `x_left`. |
+| Y | Through-bolted to the deck forward of the left joint plate and outboard of the left Y rail. | The front lower edge of the left joint plate meets the roller at `y_front`. |
+| Z | Screwed to the underside of the head shelf at the right side of the Z stage. The roller points down and in toward the carriage. | The top right edge of the lens carriage reaches the roller at `z_top`. |
+
+Use the switches for homing and set the travel limits in the controller.
+Each striker has a 45° lead-in that depresses the roller as it approaches.
+The model shows the straight, free lever 0.12 mm from the lead-in at the
+nominal home pose. Set the X switch by sliding its bracket along the beam
+slot, and the Y and Z switches along their bracket slots. Verify the operating
+point and lever overtravel before enabling automatic homing. The housing,
+hole pattern and terminal pitch follow the KW12-3
+drawing. Lever height, roller diameter and terminal thickness are estimated
+from the drawing. Verify the switch variant before printing mounts.
+[Switch drawing](https://www.sirius-pcb.com/en/product/i3675/Subminiature-Microswitch-with-Hinge-roller-lever-KW12-3-5A-125V-3A-250V.html)
+
+The door's latch edge is above the window, opposite the bottom hinges.
+The AZ15 ZVK-M16 body mounts on a wedge under the fixed front top rail,
+near its right end. A second wedge bolts the B1 tongue to the door's
+inside face. The wedges align the tongue and the forward-facing slot
+with the closing arc. Shut, the tongue inserts 15 mm, with 0.5 mm of
+side clearance, 0.9 mm above and below, and 0.75 mm at the tip in the CAD.
+Those are fit dimensions for a simplified keyed opening. Fit and check the
+actual switch and actuator to the manufacturer's instructions, and let the
+door catch carry the closing load. Wire the interlock to disable laser
+firing when the door opens, with axis motion remaining available. The CAD
+shows the mounting geometry only.
+[AZ15 mounting instructions](https://products.schmersal.com/en_US/az-15-zvk-m16-101152787)
+
 ## The electronics bay
 
 Three boxes stand on the base panel and take the first free floor area in this
@@ -194,12 +238,11 @@ on it, which is the point of generating the machine.
 ## What is simplified or left out
 
 * **Belts** are placed as rigid home-pose models, with the open belt's cut length in the BOM.
-* **Fasteners** are listed in the BOM. The three idler axle screws also have
-  placed geometry.
+* **Fasteners** are listed in the BOM. The three idler axle screws and the
+  foot studs, spacers, washers and nuts also have placed geometry.
 * **T-slots** in the extrusion are a simplified profile: a 6.2 mouth and an
   8 mm channel; it stands in for the real T and is narrower than a T-nut.
-* **Wiring, hose, ducting, limit switches, the interlock and the feet** are
-  listed to buy and not placed.
+* **Wiring, hose and ducting** are listed to buy and not placed.
 * **The honeycomb** is a solid block; the controller and PSUs are boxes.
 * **The window pane** is drawn as an opaque tinted sheet: the pictures do not
   show the chamber through it.
@@ -231,8 +274,8 @@ With `solidcraft-cli`:
 * the checked bodies form one connected group;
 * the STLs of the printed parts enclose the same volume as their solids.
 
-The default build has 64 distinct parts in 158 placements. Its rigid-body
-verification covers 155 bodies, 14 poses and four sweeps.
+The default build has 76 distinct parts in 184 placements. Its rigid-body
+verification covers 181 bodies, 14 poses and four sweeps.
 
 A build prints the verdict and exits with status 1 if any check fails;
 `reports/verification.json` holds the detail.

@@ -8,7 +8,7 @@ from extlaser.assembly import SUBS, Assembly, Occ, rotation
 from extlaser.boxes import frame_boxes, overlaps
 from extlaser.build import machine_id
 from extlaser.dsl import ROT
-from extlaser.layout import Spec
+from extlaser.layout import AZ15, FOOT, STOP_CAM, Spec
 from extlaser.parts import Part, all_parts
 
 
@@ -52,7 +52,7 @@ def test_subassemblies_hold_the_moving_parts_and_the_frame_the_rest(machine):
     } <= {o.name for o in assembly.groups["gantry"]}
     assert {"carrier", "xblock", "clamp_w", "clamp_e", "z_motor", "z_screw", "z_rod", "m3_mirror"} <= {o.name for o in assembly.groups["head"]}
     assert {"carriage", "lens_tube", "nozzle", "z_nut"} == {o.name for o in assembly.groups["lens"]}
-    assert {"door_panel", "hinge_leaf_1", "hinge_leaf_2", "window", "strip_bottom", "strip_top", "strip_left", "strip_right"} == {o.name for o in assembly.groups["door"]}
+    assert {"door_panel", "hinge_leaf_1", "hinge_leaf_2", "window", "strip_bottom", "strip_top", "strip_left", "strip_right", "interlock_key", "interlock_key_bracket"} == {o.name for o in assembly.groups["door"]}
     assert {
         "base", "deck", "wall_left", "wall_right", "wall_rear", "lid", "laser_tube", "m1_mirror",
         "tower_l", "tower_r", "motor_l", "motor_r", "pulley_l", "pulley_r",
@@ -86,7 +86,7 @@ def test_what_is_bought_but_not_modelled_is_listed_once(machine):
     items = assembly.virtuals()
     assert len({pn for pn, *_ in items}) == len(items)
     quantity = {pn: float(q) for pn, _desc, q, _note in items}
-    assert quantity["HWR-FEET"] == 4
+    assert {"HWR-FEET", "PUR-ENDSTOPS", "PUR-INTERLOCK"}.isdisjoint(quantity)
     assert quantity["HWR-M5-10"] == 2 * assembly.L.n_brackets  # two screws per corner bracket
 
 
@@ -106,6 +106,137 @@ def _world(o: Occ, part: Part) -> tuple[tuple, tuple]:
 def _circles(part: Part) -> list[tuple[float, float, float]]:
     """(x, y, diameter) of every circle a part's script draws."""
     return [(*c["params"]["center"], c["params"]["diameter"]) for c in part.script["commands"] if c["command"] == "sketch.circle.center"]
+
+
+@pytest.mark.parametrize("axis,group,striker_group,striker,travel,press", [
+    ("x", "gantry", "head", "clamp_w", 0, 1),
+    ("y", "frame", "gantry", "joint_plate_l", 1, 2),
+    ("z", "head", "lens", "carriage", 2, 0),
+])
+def test_home_switch_reaches_its_striker_without_a_body_collision(machine, axis, group, striker_group, striker, travel, press):
+    parts, assembly = machine
+    L = assembly.L
+    groups = {name: {o.name: o for o in occs} for name, occs in {"frame": assembly.frame, **assembly.groups}.items()}
+    switch = groups[group][f"limit_{axis}"]
+    bracket = groups[group][f"limit_bracket_{axis}"]
+    mount = L.endstop(axis)
+    assert switch.translate == pytest.approx(mount["origin"], abs=0.00006)
+    assert bracket.translate == switch.translate and switch.rot == mount["rot"]
+    # Read the drawn roller, not the switch's overall envelope.
+    roller = next(c["params"] for c in parts[switch.part].script["commands"] if c["params"].get("body_name") == "roller")
+    local = [*roller["base"]]
+    local[1] += roller["height"] / 2
+    axes = ROT[switch.rot] if isinstance(switch.rot, str) else switch.rot
+    centre = tuple(origin + sum(p * a for p, a in zip(local, row, strict=True))
+                   for origin, row in zip(switch.translate, zip(*axes, strict=True), strict=True))
+    radius = roller["diameter"] / 2
+    limits = assembly.joints()[{"y": 0, "x": 1, "z": 2}[axis]]["limits"][0]
+    home_end, other_end = limits if axis != "z" else limits[::-1]
+    occ = groups[striker_group][striker]
+    lo, hi = _world(occ, parts[occ.part])
+    axle = ({0, 1, 2} - {travel, press}).pop()
+    assert lo[axle] < centre[axle] + roller["height"] / 2 and hi[axle] > centre[axle] - roller["height"] / 2
+
+    def roller_gap(pos):
+        if axis == "z":
+            axial, normal = hi[travel] + pos - centre[travel], hi[press] - centre[press]
+        else:
+            axial, normal = centre[travel] - lo[travel] - pos, centre[press] - lo[press]
+        assert normal == pytest.approx(STOP_CAM["roller_inset"], abs=0.00006)
+        return (STOP_CAM["depth"] - axial - normal) / math.sqrt(2) - radius
+
+    assert roller_gap(home_end) == pytest.approx(STOP_CAM["free_gap"], abs=0.00006)
+    assert roller_gap(home_end + math.copysign(1, other_end - home_end)) > 0.6
+    assert roller_gap(other_end) > roller_gap(home_end)
+    housing = next(c["params"] for c in parts[switch.part].script["commands"] if c["params"].get("body_name") == "housing")
+    corner = housing["corner"]
+    size = [housing[k] for k in ("length", "width", "height")]
+    body = Part("", "", "", "", "", {}, bbox=(corner, tuple(a + b for a, b in zip(corner, size, strict=True))))
+    blo, bhi = _world(switch, body)
+    for moving in groups[striker_group].values():
+        mlo, mhi = map(list, _world(moving, parts[moving.part]))
+        mlo[travel] += min(limits)
+        mhi[travel] += max(limits)
+        distance = math.sqrt(sum(max(a - d, c - b, 0) ** 2 for a, b, c, d in zip(blo, bhi, mlo, mhi, strict=True)))
+        assert distance >= 3, (axis, moving.name, distance)
+    if axis == "x":
+        assert mount["mount"][0][1:] == (L.y_g0, L.z_gt)
+        assert bhi[1] < L.y_g0 + min(L.run_y) - L.belt_t / 2
+        assert _world(switch, parts[switch.part])[1][2] < L.z_belt_x - L.belt_width / 2
+    elif axis == "y":
+        deck = groups["frame"]["deck"].translate
+        for x, y, _ in mount["mount"]:
+            assert any(hole == pytest.approx((x - deck[0], y - deck[1], mount["mount_d"])) for hole in _circles(parts["deck_panel"]))
+        assert bhi[0] < L.x_motor[0] - L.pulley_flange_d / 2
+    else:
+        assert all(z + 4 == pytest.approx(L.z_deck + L.shelf) for _, _, z in mount["mount"])
+
+
+def test_feet_seat_the_frame_on_the_floor_and_bolt_through_the_base(machine):
+    parts, assembly = machine
+    L = assembly.L
+    frame = {o.name: o for o in assembly.frame}
+    bx, by, bz = frame["base"].translate
+    for i, (x, y) in enumerate(L.feet(), 1):
+        for name, z in (("foot", 0), ("foot_spacer", 0), ("foot_washer", bz + L.panel_t),
+                        ("foot_nut", bz + L.panel_t + FOOT["washer_t"])):
+            occ = frame[f"{name}_{i}"]
+            assert occ.translate == pytest.approx((x, y, z))
+        assert (x - bx, y - by, FOOT["bore"]) in _circles(parts["base_panel"])
+        assert _world(frame[f"foot_{i}"], parts["rubber_foot"])[0][2] == -FOOT["height"]
+        assert _world(frame[f"foot_spacer_{i}"], parts["foot_spacer"])[1][2] == bz
+        assert FOOT["stud_length"] > frame[f"foot_nut_{i}"].translate[2] + FOOT["nut_t"]
+        r = FOOT["spacer_d"] / 2
+        assert all(x + r <= x0 or x - r >= x1 or y + r <= y0 or y - r >= y1
+                   for x0, y0, x1, y1 in L.base_notches())
+    assert L.summary()["envelope_mm"][2] == L.H + 15
+
+
+def test_interlock_key_withdraws_through_the_slot(machine):
+    parts, assembly = machine
+    L = assembly.L
+    m, a = L.interlock(), AZ15
+    frame = {o.name: o for o in assembly.frame}
+    door = {o.name: o for o in assembly.groups["door"]}
+    for group, name, key in ((frame, "interlock_body", "body"), (door, "interlock_key", "key")):
+        occ = group[name]
+        assert occ.translate == pytest.approx(m[key], abs=0.00006)
+        assert occ.rot == m["rot"]
+        bracket = group[f"interlock_{'frame' if group is frame else 'key'}_bracket"]
+        assert bracket.translate == occ.translate
+    _, bz = m["body"][1:]
+    assert bz > L.door_z0 + L.window()["pane"][3]
+    door_px, _, door_pz = door["door_panel"].translate
+    for x in (-a["mount_x"], a["mount_x"]):
+        assert any(hole == pytest.approx((m["key"][0] + x - door_px, m["key"][2] - door_pz, 4.5)) for hole in _circles(parts["door"]))
+    assert 0.5 <= (a["slot_width"] - a["key_width"]) / 2 <= 1
+    assert 0.5 <= (a["slot_height"] - a["key_t"]) / 2 <= 1
+    depth = a["insertion"] + a["tip_clearance"]
+    assert 0.5 <= depth - a["insertion"] <= 1
+
+    # During withdrawal clip each side of the key to the plane of the slot
+    # mouth. Only the part behind that plane must still fit inside the slot.
+    _, body_y, body_z = frame["interlock_body"].translate
+    _, key_y, key_z = door["interlock_key"].translate
+    cy, cz = m["hinge"]
+    c, s = m["rot"][1][1:]
+
+    def in_slot(length, thick, angle):
+        y = key_y + c * length - s * thick - cy
+        z = key_z + s * length + c * thick - cz
+        dy = cy + y * math.cos(angle) - z * math.sin(angle) - body_y
+        dz = cz + y * math.sin(angle) + z * math.cos(angle) - body_z
+        return dy * c + dz * s, -dy * s + dz * c
+
+    for step in range(1901):
+        angle = math.radians(step / 20)
+        for side in (-a["key_t"] / 2, a["key_t"] / 2):
+            root, tip = (in_slot(length, side, angle) for length in (0, a["key_reach"]))
+            if tip[0] >= 0:
+                root_z = root[1] if root[0] >= 0 else root[1] - root[0] * (tip[1] - root[1]) / (tip[0] - root[0])
+                assert max(abs(root_z), abs(tip[1])) < a["slot_height"] / 2
+                assert tip[0] < depth
+    assert tip[0] < 0
 
 
 def test_drive_pulleys_align_with_the_belts_and_their_clamps(machine):

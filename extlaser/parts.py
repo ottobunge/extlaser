@@ -6,10 +6,11 @@ places them (see `assembly.py`).
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
-from .dsl import Script
-from .layout import BRACKET, Layout
+from .dsl import ROT, Script
+from .layout import AZ15, BRACKET, FOOT, KW12, STOP_CAM, Layout
 
 # Colours (appearance.assign takes "#rrggbb").
 PLY = "#d9b98a"
@@ -473,7 +474,12 @@ def xy_joint_plate(L: Layout) -> Part:
     """
     b = MGN12H
     s = Script("XY joint plate")
-    s.box("plate", (-40, -25, 0), (100, 50, 6))
+    front = L.xy_plate_front
+    s.box("plate", (-40, front, 0), (100, -2 * front, 6))
+    d, w = STOP_CAM["depth"], STOP_CAM["width"]
+    s.box("home_ramp", (-w / 2, -2 * d, -2 * d), (w, 4 * d, 2 * d))
+    s.move("home_ramp", (1, 0, 0), -45, translate=(L.endstop("y")["cam_at"], front + d / 2, d / 2))
+    s.add("solid.combine", target="plate", tools=["home_ramp"], operation="cut")
     for x in (-b["pitch"] / 2, b["pitch"] / 2):  # the carriage's bolts, in from above
         for y in (-b["bolt_across"] / 2, b["bolt_across"] / 2):
             s.cut_cyl("plate", (x, y, -1), 8.0, 3.4)
@@ -482,7 +488,7 @@ def xy_joint_plate(L: Layout) -> Part:
     for x, y in L.y_clamp_mount_holes:
         s.cut_cyl("plate", (L.y_drive_offset + x, L.clamp_y + y, -1), 5.5, 3.3)  # pilot holes from below
         s.cut_cyl("plate", (L.y_drive_offset + x, -L.clamp_y + y, -1), 5.5, 3.3)  # used on the flipped right plate
-    return _printed("xy_joint_plate", "XY joint plate", "PRN-XYJ", "XY joint plate: Y carriage to gantry beam", s, "plate", bbox=((-40.0, -25.0, 0.0), (60.0, 25.0, 6.0)))
+    return _printed("xy_joint_plate", "XY joint plate", "PRN-XYJ", "XY joint plate: Y carriage to gantry beam", s, "plate", bbox=((-40.0, front, 0.0), (60.0, -front, 6.0)))
 
 
 def belt_clamp(L: Layout) -> Part:
@@ -494,21 +500,25 @@ def belt_clamp(L: Layout) -> Part:
     to the rear face of the carriage plate. The east clamp is
     the same part turned over (flipY).
     """
-    back = L.x_clamp_back
+    front, back = L.x_clamp_front, L.x_clamp_back
     depth = L.clamp_depth
     width, thickness = L.belt_width + 0.2, L.belt_t + 0.42
     y = L.run_y[0]
     s = Script("Belt clamp")
-    s.box("block", (-depth, -23, -7), (depth, back + 23, 14))
-    s.box("foot", (0, -23, -7), (20, 6, 14))
+    s.box("block", (-depth, front, -7), (depth, back - front, 14))
+    s.box("foot", (0, front, -7), (20, 6, 14))
     s.join("block", ["foot"])
+    d = STOP_CAM["depth"]
+    s.box("home_ramp", (-2 * d, -2 * d, -8), (4 * d, 2 * d, 16))
+    s.move("home_ramp", (0, 0, 1), -45, translate=(-depth + d / 2, front + d / 2, 0))
+    s.add("solid.combine", target="block", tools=["home_ramp"], operation="cut")
     s.cut_box("block", (-depth - 1, y - thickness / 2, -width / 2),
               (depth + 2, thickness, width))
     # A side screw bears against the standing belt.
     s.cut_cyl("block", (-6.0, y + thickness / 2 - 0.1, 0.0), back - y + 1.0, 3.2, axis="Y")
     for z in (-4.0, 4.0):
         s.cut_cyl("block", (10, -24, z), 8.0, 3.2, axis="Y")
-    return _printed("belt_clamp", "Belt clamp", "PRN-CLAMP", "Toolhead belt clamp (GT2 6 mm, one belt end)", s, "block", bbox=((-depth, -23.0, -7.0), (20.0, back, 7.0)))
+    return _printed("belt_clamp", "Belt clamp", "PRN-CLAMP", "Toolhead belt clamp (GT2 6 mm, one belt end)", s, "block", bbox=((-depth, front, -7.0), (20.0, back, 7.0)))
 
 
 def y_belt_clamp(L: Layout) -> Part:
@@ -652,19 +662,26 @@ def head_carrier(L: Layout) -> Part:
     for x in (-13.0, 13.0):  # the belt clamps' foot screws, through the plate from the front
         for z in (L.z_belt_x - L.z_deck - 4.0, L.z_belt_x - L.z_deck + 4.0):
             s.cut_cyl("plate", (x, -30, z), 8.0, 3.2, axis="Y")
+    for x, y, _ in L.endstop("z")["mount"]:  # pilots from the underside for the stop bracket
+        s.cut_cyl("plate", (x, y - L.y_g0, "SH - 1 mm"), 5.0, 2.5)
     return _printed("head_carrier", "Head carrier", "PRN-HEAD", "Head carrier: X carriage plate and shelf for the Z stage", s, "plate", bbox=((-23.0, -112.0, 50.0), (23.0, -23.0, sh + 6.0)))
 
-def lens_carriage() -> Part:
+def lens_carriage(L: Layout) -> Part:
     """Z carriage.  Origin: lens centre.  Block 44 (X) x 76 (Y) x 20 (z -4..16).
 
     Bores for the lens tube on the axis, the T8 nut 46 behind it and the guide
     rod 29 behind it: both clear of the turning mirror's mount overhead.
     """
     s = Script("Lens carriage")
-    s.box("carriage", (-22, -56, -4), (44, 76, 20))
+    half, top = L.carriage_half, L.carriage_top
+    s.box("carriage", (-half, -56, -4), (2 * half, 76, top + 4))
+    d, w = STOP_CAM["depth"], STOP_CAM["width"]
+    s.box("home_ramp", (0, -w / 2, -2 * d), (2 * d, w, 4 * d))
+    s.move("home_ramp", (0, 1, 0), -45, translate=(half - d / 2, L.endstop("z")["cam_at"], top - d / 2))
+    s.add("solid.combine", target="carriage", tools=["home_ramp"], operation="cut")
     for y, d in ((0.0, 19.2), (-46.0, 10.6), (-29.0, 8.3)):
         s.cut_cyl("carriage", (0, y, -5), 22.0, d)
-    return _printed("lens_carriage", "Lens carriage", "PRN-ZCARR", "Lens carriage (Z axis): lens tube, T8 nut, guide rod", s, "carriage", bbox=((-22.0, -56.0, -4.0), (22.0, 20.0, 16.0)))
+    return _printed("lens_carriage", "Lens carriage", "PRN-ZCARR", "Lens carriage (Z axis): lens tube, T8 nut, guide rod", s, "carriage", bbox=((-half, -56.0, -4.0), (half, 20.0, top)))
 
 
 def m2_bracket(L: Layout) -> Part:
@@ -761,6 +778,195 @@ def panel_holder() -> Part:
         s.cut_cyl("holder", (x, 0, -1), 5.0, 4.5)
     s.cut_cyl("holder", (0, -9, 14), 18.0, 3.2, axis="Y")  # a screw into the guard's face
     return _printed("panel_holder", "Panel holder", "PRN-HOLDER", "Panel holder (tube guard foot)", s, "holder", bbox=((-20.0, -8.0, 0.0), (20.0, 8.0, 20.0)))
+
+
+def kw12_switch() -> Part:
+    """Local X points towards the roller and local Z away from the terminals."""
+    m = KW12
+    length, width, height = m["size"]
+    pin_w, pin_t, pin_h = m["pin_size"]
+    rx, rz = m["roller"]
+    r = m["roller_d"] / 2
+    lw, lt = m["lever_w"], m["lever_t"]
+    s = Script("KW12-3 home switch")
+    s.box("housing", (0, -width / 2, 0), (length, width, height))
+    for x in m["holes"]:
+        s.cut_cyl("housing", (x, -width / 2 - 1, m["hole_z"]), width + 2, m["hole_d"], axis="Y")
+    pins = []
+    for i, x in enumerate(m["pins"]):
+        pin = f"pin_{i}"
+        s.box(pin, (x - pin_w / 2, -pin_t / 2, -pin_h), (pin_w, pin_t, pin_h))
+        pins.append(pin)
+    start = m["lever_start"]
+    s.box("pivot", (start, -lw / 2, height), (2, lw, 1))
+    s.box("lever", (start, -lw / 2, height + 1), (rx - start + lt, lw, lt))
+    s.box("roller_fork", (rx - lt, -lw / 2, height + 1 + lt), (2 * lt, lw, rz - height - 1 - lt))
+    s.cyl("roller", (rx, -lw / 2, rz), lw, 2 * r, axis="Y")
+    s.join("housing", [*pins, "pivot", "lever", "roller_fork", "roller"])
+    return _part("kw12_switch", "KW12-3 home switch", "purchased", "PUR-KW12-3",
+                 "KW12-3 SPDT microswitch with straight roller lever", s, "housing", BLACK,
+                 bbox=((0, -width / 2, -pin_h), (rx + r, width / 2, rz + r)), material="electronics")
+
+
+def endstop_bracket(L: Layout, axis: str) -> Part:
+    """Printed switch bracket, in world directions relative to the switch's origin."""
+    m = L.endstop(axis)
+    title = f"{axis.upper()} home switch bracket"
+    s = Script(title)
+    bodies = []
+    for i, (lo, size) in enumerate(m["boxes"]):
+        name = f"leaf_{i}"
+        s.box(name, lo, size)
+        bodies.append(name)
+    body = bodies[0]
+    s.join(body, bodies[1:])
+    ox, oy, oz = m["origin"]
+    for x, y, z in m["mount"]:
+        s.cut_cyl(body, (x - ox, y - oy, z - oz - 1), 8, m["mount_d"])
+    rot = m["rot"]
+    ux, _, uz = ROT[rot] if isinstance(rot, str) else rot
+    normal = "Z" if axis == "x" else "X" if axis == "y" else "Y"
+    i = "XYZ".index(normal)
+    for x in KW12["holes"]:
+        hole = [x * ux[j] + KW12["hole_z"] * uz[j] for j in range(3)]
+        hole[i] = -KW12["size"][1] / 2 - 5 if axis == "x" else KW12["size"][1] / 2 - 1
+        if axis == "x":
+            s.cut_cyl(body, tuple(hole), 6, 1.7, axis=normal)
+        else:
+            travel = STOP_CAM["adjust"]
+            far = tuple(hole[j] + travel * ux[j] for j in range(3))
+            s.cut_cyl(body, tuple(hole), 7, KW12["hole_d"], axis=normal)
+            s.cut_cyl(body, far, 7, KW12["hole_d"], axis=normal)
+            radius = KW12["hole_d"] / 2
+            if axis == "y":
+                s.cut_box(body, (hole[0], hole[1], hole[2] - radius), (7, travel, 2 * radius))
+            else:
+                s.cut_box(body, (hole[0] - radius, hole[1], far[2]), (2 * radius, 7, travel))
+    lo = tuple(min(p[i] for p, _ in m["boxes"]) for i in range(3))
+    hi = tuple(max(p[i] + size[i] for p, size in m["boxes"]) for i in range(3))
+    return _printed(f"limit_bracket_{axis}", title, f"PRN-LIMIT-{axis.upper()}", title, s, body, (lo, hi))
+
+
+def az15_body() -> Part:
+    """AZ15 housing. Local Y is the key insertion direction, origin at the slot."""
+    a = AZ15
+    w, length, h, top = a["width"], a["length"], a["height"], a["slot_from_top"]
+    s = Script("AZ15 door interlock switch")
+    s.box("housing", (-w / 2, 0, top - h), (w, length, h))
+    sw, sh = a["slot_width"], a["slot_height"]
+    s.cut_box("housing", (-sw / 2, -1, -sh / 2), (sw, a["insertion"] + a["tip_clearance"] + 1, sh))
+    for x in (-a["mount_x"], a["mount_x"]):
+        s.cut_cyl("housing", (x, a["mount_y"], top - h - 1), h + 2, a["hole_d"])
+    return _part("az15_body", "AZ15 door interlock switch", "purchased", "PUR-AZ15",
+                 "Schmersal AZ 15 ZVK-M16 guard switch", s, "housing", BLACK,
+                 bbox=((-w / 2, 0, top - h), (w / 2, length, top)), material="electronics")
+
+
+def az15_key() -> Part:
+    """B1 actuator key, with the tongue along local +Y and the flange behind its origin."""
+    a = AZ15
+    w, h, t = a["flange_width"], a["flange_height"], a["flange_t"]
+    kw, kt, reach = a["key_width"], a["key_t"], a["key_reach"]
+    s = Script("AZ15/16 B1 actuator")
+    s.box("flange", (-w / 2, -t, -h / 2), (w, t, h))
+    s.box("tongue", (-kw / 2, 0, -kt / 2), (kw, reach, kt))
+    s.join("flange", ["tongue"])
+    for x in (-a["mount_x"], a["mount_x"]):
+        s.cut_cyl("flange", (x, -t - 1, 0), t + 2, a["hole_d"], axis="Y")
+    s.cut_box("flange", (-1.5, 10, -2), (3, reach, 4))
+    for x in (-10, 4):
+        s.cut_box("flange", (x, 7, -2), (6, 11, 4))
+    return _part("az15_key", "AZ15/16 B1 actuator", "purchased", "PUR-AZ15-B1",
+                 "Schmersal AZ 15/16 B1 straight actuator key", s, "flange", STEEL,
+                 bbox=((-w / 2, -t, -h / 2), (w / 2, reach, h / 2)), material="steel")
+
+
+def interlock_brackets(L: Layout) -> list[Part]:
+    """Two mounting wedges, each expressed in world directions about its interlock half."""
+    a, m = AZ15, L.interlock()
+    angle = math.degrees(m["angle"])
+    c, s = math.cos(m["angle"]), math.sin(m["angle"])
+    _, by, bz = m["body"]
+    _, ky, _ = m["key"]
+    rail = m["rail_y"] - by
+    roof = m["rail_z"] - bz
+    top = a["slot_from_top"]
+    ear = m["rail_foot_width"] / 2
+    width = max(m["rail_bolts"]) + ear
+    rear = a["mount_y"] + 10
+    frame = Script("Interlock frame bracket")
+    frame.box("shoe", (-width, rail - 5, 0), (2 * width, rear - rail + 5, roof))
+    frame.box("slope", (-width - 1, rail - 20, -35), (2 * width + 2, rear - rail + 40, 35 + top))
+    frame.move("slope", (1, 0, 0), angle)
+    frame.add("solid.combine", target="shoe", tools=["slope"], operation="cut")
+    feet = []
+    for x in m["rail_bolts"]:
+        foot = f"rail_foot_{x:g}"
+        frame.box(foot, (x - ear, rail - 5, roof - 7), (2 * ear, rear - rail + 5, 7))
+        feet.append(foot)
+    frame.join("shoe", feet)
+    flange = a["flange_width"] / 2 + a["flange_clearance"]
+    frame.box("key_relief", (-flange, -24, -2), (2 * flange, 23, a["flange_height"] / 2 + a["flange_clearance"] + 2))
+    frame.move("key_relief", (1, 0, 0), angle)
+    frame.add("solid.combine", target="shoe", tools=["key_relief"], operation="cut")
+    for x in m["rail_bolts"]:
+        frame.cut_cyl("shoe", (x, rail, 0), roof + 1, 4.5)
+    for x in (-a["mount_x"], a["mount_x"]):
+        frame.cyl(f"bore_{x:g}", (x, a["mount_y"], top - 4), 12, a["hole_d"])
+        frame.move(f"bore_{x:g}", (1, 0, 0), angle)
+        frame.add("solid.combine", target="shoe", tools=[f"bore_{x:g}"], operation="cut")
+    foot_z = (top + s * rear) / c
+    # Keep the whole shoe under the rail, and the slot facing the door.
+    frame_part = _printed("interlock_frame_bracket", frame.title, "PRN-AZ15-FRAME", frame.title,
+                          frame, "shoe", ((-width, rail - 5, min(roof - 7, foot_z)), (width, rear, roof)))
+
+    h = a["flange_height"] / 2
+    hw = a["flange_width"] / 2
+    back = m["door_y"] - ky
+    t = a["flange_t"]
+    door = Script("Interlock actuator bracket")
+    door.box("shoe", (-hw, back, -h), (2 * hw, -back, 2 * h))
+    door.box("slope", (-hw - 1, -t, -2 * h), (2 * hw + 2, 20, 4 * h))
+    door.move("slope", (1, 0, 0), angle)
+    door.add("solid.combine", target="shoe", tools=["slope"], operation="cut")
+    for x in (-a["mount_x"], a["mount_x"]):
+        door.cut_cyl("shoe", (x, back - 1, 0), -back + 2, 4.5, axis="Y")
+    ymax = (-t - s * h) / c
+    door_part = _printed("interlock_key_bracket", door.title, "PRN-AZ15-KEY", door.title,
+                         door, "shoe", ((-hw, back, -h), (hw, ymax, h)))
+    return [frame_part, door_part]
+
+
+def feet_parts(L: Layout) -> list[Part]:
+    f = FOOT
+    r, h = f["diameter"] / 2, f["height"]
+    foot = Script("Studded rubber foot")
+    foot.cyl("rubber", (0, 0, -h), h, 2 * r)
+    foot.cyl("stud", (0, 0, 0), f["stud_length"], f["stud_d"])
+    foot.join("rubber", ["stud"])
+    parts = [_part("rubber_foot", foot.title, "purchased", "PUR-FOOT-M8",
+                   "Rubber foot Ø40 x 15 mm with M8 x 40 stud", foot, "rubber", BLACK,
+                   bbox=((-r, -r, -h), (r, r, f["stud_length"])), material="rubber")]
+    for name, pn, desc, d, height in (
+        ("foot_spacer", "HWR-M8-FOOT-SPACER", "Steel foot spacer, 20 mm long, Ø22 OD, Ø9 bore", f["spacer_d"], L.z_base),
+        ("foot_washer", "HWR-M8-WASHER", "M8 flat washer, Ø16 x 1.6 mm", f["washer_d"], f["washer_t"]),
+    ):
+        parts.append(_turns(name, desc, pn, desc, [("ring", (0, 0, 0), height, d, "Z")],
+                           [((0, 0, -1), height + 2, f["bore"], "Z")],
+                           bbox=((-d / 2, -d / 2, 0), (d / 2, d / 2, height))))
+    s = Script("M8 thin nut")
+    half = f["nut_flats"] / 2
+    radius = half / math.cos(math.pi / 6)
+    s.add("sketch.create", plane="XY", name="hex")
+    s.add("sketch.line", points=[(radius * math.cos(i * math.pi / 3), radius * math.sin(i * math.pi / 3))
+                                 for i in range(6)], closed=True)
+    s.add("sketch.finish")
+    s.add("solid.extrude", distance=f["nut_t"], body_name="nut", sketch="hex")
+    s.cut_cyl("nut", (0, 0, -1), f["nut_t"] + 2, f["stud_d"])
+    parts.append(_part("foot_nut", s.title, "purchased", "HWR-M8-THIN",
+                       "M8 thin hex nut, 13 mm across flats", s, "nut", STEEL, material="steel",
+                       bbox=((-radius, -half, 0), (radius, half, f["nut_t"]))))
+    return parts
 
 
 # ---------------------------------------------------------------- sheet parts
@@ -900,9 +1106,12 @@ def panels(L: Layout) -> list[Part]:
     bw, bh = Li + 12, L.Ly_in + 12
     corners = [(0, 0, 6, 6), (bw - 6, 0, bw, 6), (0, bh - 6, 6, bh), (bw - 6, bh - 6, bw, bh)]
     base_notches = corners + [(n[0] + ox, n[1] - oy, n[2] + ox, n[3] - oy) for n in L.base_notches()]
-    out.append(panel("base_panel", "Base panel", "PNL-BASE", "Base panel: floor of the electronics bay", bw, bh, notches=base_notches, t=t, material=f"{t:g} mm plywood"))
+    foot_holes = [(x + ox, y - oy, FOOT["bore"]) for x, y in L.feet()]
+    out.append(panel("base_panel", "Base panel", "PNL-BASE", "Base panel: floor of the electronics bay", bw, bh,
+                     holes=foot_holes, notches=base_notches, t=t, material=f"{t:g} mm plywood"))
 
-    holes: list[tuple[float, float, float]] = []
+    y_stop = L.endstop("y")
+    holes = [(x + ox, y - oy, y_stop["mount_d"]) for x, y, _ in y_stop["mount"]]
     for x in L.x_motor:
         for dx, dy in L.tower_foot_holes:
             holes.append((x + dx + ox, L.y_m + dy - oy, 5.5))
@@ -935,6 +1144,8 @@ def panels(L: Layout) -> list[Part]:
     # Door: local x = world x + Lo/2, local y = world z - 17.
     win = L.window()
     dh = [(xh + dx + Lo / 2, z - L.door_z0, 3.2) for xh in L.hinge_x() for dx in (-23.5, 23.5) for z in (30.0, 44.0)]
+    kx, _, kz = L.interlock()["key"]
+    dh += [(kx + dx + Lo / 2, kz - L.door_z0, 4.5) for dx in (-AZ15["mount_x"], AZ15["mount_x"])]
     out.append(
         panel(
             "door", "Door", "PNL-DOOR", "Front door on a lift-off hinge, opening forward", Lo, H - L.door_z0,
@@ -1011,10 +1222,12 @@ def all_parts(L: Layout) -> dict[str, Part]:
         mgn12_rail(L.Lr_y), mgn12_rail(L.Lr_x), mgn12h_block(),
         laser_tube(L), co2_mirror(), lens_tube(), air_nozzle(), t8_screw(L), t8_nut(), rod_8(L), coupler(), dowel_pin(),
         controller(), psu_laser(L), psu_24v(), honeycomb(L),
+        kw12_switch(), *(endstop_bracket(L, axis) for axis in "xyz"),
+        az15_body(), az15_key(), *interlock_brackets(L), *feet_parts(L),
         xy_joint_plate(L),
         x_motor_mount(L), x_idler_mount(L), idler_pedestal(L),
         belt_clamp(L), y_belt_clamp(L), motor_tower(L), m1_tower(L),
-        mirror_mount_v(), mirror_mount_45(), head_carrier(L), lens_carriage(), m2_bracket(L),
+        mirror_mount_v(), mirror_mount_45(), head_carrier(L), lens_carriage(L), m2_bracket(L),
         tube_cradle(L), door_hinge_frame(), door_hinge_leaf(), bed_hanger(L), panel_holder(),
         *panels(L),
     ]

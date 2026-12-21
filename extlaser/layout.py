@@ -41,6 +41,28 @@ BRACKET_WEB_REACH = 2 * BRACKET["web_at"] + (BRACKET["web"] / 2) * math.sqrt(2.0
 FOCAL = 50.8  # focus lens focal length
 LIMITS = {"x_travel": (100.0, 1500.0), "y_travel": (100.0, 1500.0), "z_travel": (10.0, 80.0), "panel_t": (3.0, 12.0)}
 
+# KW12-3 dimensional drawing from Sirius PCB. The unlabelled lever heights,
+# roller diameter and terminal thickness are estimated from that drawing.
+KW12 = {
+    "size": (19.8, 6.4, 10.6), "holes": (5.15, 14.65), "hole_z": 2.9, "hole_d": 2.35,
+    "pins": (1.85, 10.65, 17.95), "pin_size": (1.2, 0.5, 3.9),
+    "lever_start": 3.0, "lever_w": 3.7, "lever_t": 0.8,
+    "roller": (19.65, 17.5), "roller_d": 5.0,
+}
+STOP_CAM = {"depth": 4.5, "width": 10.0, "roller_inset": 0.8, "free_gap": 0.12, "adjust": 3.0}
+AZ15 = {
+    "width": 52.0, "length": 75.0, "height": 30.0, "slot_from_top": 8.0,
+    "mount_x": 20.0, "mount_y": 26.0, "hole_d": 5.5,
+    "key_width": 27.0, "key_t": 2.0, "key_reach": 23.3,
+    "flange_width": 56.0, "flange_height": 16.0, "flange_t": 5.0,
+    "slot_width": 28.0, "slot_height": 3.8, "insertion": 15.0, "tip_clearance": 0.75, "flange_clearance": 0.8,
+}
+FOOT = {
+    "diameter": 40.0, "height": 15.0, "stud_d": 8.0, "stud_length": 40.0,
+    "bore": 9.0, "spacer_d": 22.0, "washer_d": 16.0, "washer_t": 1.6,
+    "nut_flats": 13.0, "nut_t": 4.0,
+}
+
 
 def ceil_to(value: float, step: float) -> float:
     """Round up to a multiple of `step` (a hair under a multiple counts as that multiple)."""
@@ -201,6 +223,10 @@ class Layout:
         self.belt_line = 3.0  # the X pulleys' centres off the gantry centreline
         self.run_y = (self.belt_line - self.belt_pitch_r, self.belt_line + self.belt_pitch_r)  # the belt's two runs along the beam
         self.head_half = 23.0  # the head carrier's half width (its carriage plate)
+        self.x_clamp_front = -23.0  # the clamp's front face, about the gantry centreline
+        self.xy_plate_front = -25.0  # the joint plate's front edge, about the gantry centreline
+        self.carriage_half = 22.0
+        self.carriage_top = 16.0  # above the lens centre
         self.mount_half = 28.0  # the X motor mount's half width, about the motor's line
         self.x_idler_mount_half = self.mount_half - 2.0  # keeps the west mount on the beam at full tension
         self.x_idler_mount_holes = (-18.5, 18.5)  # nominal screw centres on the beam's T-slot
@@ -400,6 +426,81 @@ class Layout:
         """The two door hinges, inboard of the posts."""
         return [-(self.Lx_in / 2 - 60.0), self.Lx_in / 2 - 60.0]
 
+    @property
+    def standing_height(self) -> float:
+        """Nominal frame height measured up from the feet."""
+        return self.H + FOOT["height"]
+
+    def feet(self) -> list[tuple[float, float]]:
+        """Spacers just inside the side rails and clear of the four corner brackets."""
+        setback = FOOT["spacer_d"] / 2 + 0.5
+        x = self.Lx_in / 2 - setback
+        end = BRACKET["size"] + setback
+        return [(sx * x, y) for sx in (-1, 1) for y in (self.y_front + end, self.y_rear - end)]
+
+    def endstop(self, axis: str) -> dict:
+        """World switch origin, axes, bracket boxes and locating holes at the build pose.
+
+        A roller meets a 45 degree lead-in so further travel deflects the
+        lever beyond the switch's operating point.
+        Bracket boxes are expressed relative to the switch's world origin.
+        """
+        rx, rz = KW12["roller"]
+        cam = STOP_CAM
+        inset = cam["roller_inset"]
+        reach = rx - cam["depth"] + math.sqrt(2) * (KW12["roller_d"] / 2 + cam["free_gap"]) + inset
+        w = KW12["size"][1]
+        if axis == "x":
+            x = -self.X / 2 - self.head_half - self.clamp_depth - reach
+            y = self.y_g0 + self.x_clamp_front + inset - rz
+            base_t = 5.25
+            z = self.z_gt + base_t + w / 2
+            # The shoe is inboard of the idler's full adjustment range. Its
+            # arm goes forward below the belt and both clamps.
+            slot_x, slot_y = x + reach - 6, self.y_g0
+            boxes = [((slot_x - x - 3, -w / 2, -base_t - w / 2), (6, slot_y - y + 5 + w / 2, base_t)),
+                     ((2, -w / 2 - 1, -base_t - w / 2), (17, w + 2, base_t))]
+            return {"origin": (x, y, z), "rot": ((1, 0, 0), (0, 0, -1), (0, 1, 0)),
+                    "boxes": boxes, "mount": [(slot_x, slot_y, self.z_gt)], "mount_d": 3.4}
+        if axis == "y":
+            x = self.xL - 27.0
+            y = self.y_g0 - self.Y / 2 + self.xy_plate_front - reach
+            z = self.z_yblock + inset - rz
+            boxes = [((-16, 2, self.z_deck - z), (32, 18, 5)),
+                     ((w / 2, 2, self.z_deck - z), (5, 18, z - self.z_deck + 7))]
+            return {"origin": (x, y, z), "rot": "Y", "boxes": boxes,
+                    "mount": [(x + dx, y + 10, self.z_deck) for dx in (-12.5, 12.5)], "mount_d": 4.5,
+                    "cam_at": x - self.xL}
+        x = self.carriage_half - inset + rz
+        y = self.y_beam0 + 9.0
+        z = self.z_lens0 + self.Z + self.carriage_top + reach
+        shelf = self.z_deck + self.shelf
+        boxes = [((17 - x, -4, shelf - z - 4), (x + 2 - 17, 15, 4)),
+                 ((-6, w / 2, -20.5), (8, 5, shelf - z + 20.5))]
+        return {"origin": (x, y, z), "rot": ((0, 0, -1), (0, -1, 0), (-1, 0, 0)),
+                "boxes": boxes, "mount": [(20, y + dy, shelf - 4) for dy in (-1, 8)], "mount_d": 3.4,
+                "cam_at": y - self.y_beam0}
+
+    def interlock(self) -> dict:
+        """The AZ15 front entry faces forward under the top rail at the door's latch edge."""
+        a = AZ15
+        face_y = self.y_front - 3.0
+        x = self.Lx_in / 2 - 62.0
+        z = self.H - 30.0
+        hinge_y, hinge_z = self.y_front - 31.0, 8.0
+        # Align the straight slot with the tangent at the middle of the
+        # insertion stroke, to limit the radial error as the tongue withdraws.
+        angle = -math.atan2(face_y - hinge_y + a["insertion"] / 2, z - hinge_z)
+        c, s = math.cos(angle), math.sin(angle)
+        flange = a["insertion"] - a["key_reach"]
+        return {
+            "body": (x, face_y, z), "rot": ((1, 0, 0), (0, c, s), (0, -s, c)), "angle": angle,
+            "key": (x, face_y + flange * c, z + flange * s),
+            "rail_z": self.H - 20.0, "rail_y": self.y_front - 10.0,
+            "rail_bolts": (-34.5, 34.5), "rail_foot_width": 11.0, "door_y": self.y_front - 20.0,
+            "hinge": (hinge_y, hinge_z),
+        }
+
     def window(self) -> dict:
         """The door's window, in the door's own frame (see `parts.panels`): x from its left edge, y from its bottom edge.
 
@@ -543,7 +644,7 @@ class Layout:
 
     def summary(self) -> dict:
         return {
-            "envelope_mm": [self.Lx_o, self.Ly_o, self.H],
+            "envelope_mm": [self.Lx_o, self.Ly_o, self.standing_height],
             "clear_inside_mm": [self.Lx_in, self.Ly_in, self.H_in],
             "work_area_mm": [self.X, self.Y, self.Z],
             "beam_height_mm": self.z_beam,

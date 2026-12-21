@@ -8,6 +8,7 @@ import struct
 
 import pytest
 
+from extlaser import cad
 from extlaser.build import Machine
 from extlaser.layout import Spec
 
@@ -111,6 +112,38 @@ def test_every_axis_reaches_its_ends_and_nothing_touches_on_the_way(built):
     assert travel[("x_right", "X")] == pytest.approx(L.X / 2) and travel[("x_left", "X")] == pytest.approx(-L.X / 2)
     assert travel[("y_rear", "Y")] == pytest.approx(L.Y / 2) and travel[("y_front", "Y")] == pytest.approx(-L.Y / 2)
     assert travel[("z_top", "Z")] == pytest.approx(L.Z)
+
+
+@needs_cli
+def test_home_rollers_and_interlock_have_their_nominal_clearances(built):
+    machine, _ = built
+    L = machine.layout
+    script = machine.folder("scripts") / "switch_clearances.json"
+    commands = []
+    for joint, position, a, b in (
+        ("X", -L.X / 2, "kw12_switch (2)", "belt_clamp"),
+        ("X", 0, "kw12_switch (2)", "belt_clamp"),
+        ("Y", -L.Y / 2, "kw12_switch", "xy_joint_plate"),
+        ("Y", 0, "kw12_switch", "xy_joint_plate"),
+        ("Z", L.Z, "kw12_switch (3)", "lens_carriage"),
+        ("Z", 0, "kw12_switch (3)", "lens_carriage"),
+        ("door", 0, "az15_body", "az15_key"),
+        ("door", 0, "interlock_frame_bracket", "az15_key"),
+        ("door", 1, "az15_body", "az15_key"),
+        ("door", 2, "az15_body", "az15_key"),
+    ):
+        commands.append({"command": "joint.drive", "params": {"joint": joint, "value": position}})
+        commands.append({"command": "inspect.clearance", "params": {"pairs": [[a, b]], "nearest": 1}})
+    script.write_text(json.dumps({"commands": commands}))
+    results = cad.run_script(script, label="switch clearances", inp=machine.design(machine.id))["results"]
+    distances = []
+    for result in results[1::2]:
+        assert not result["overlaps"] and not result["unchecked"]
+        distances.append(next(iter(result["nearest"].values()))[0]["distance_mm"])
+    assert all(0 < distances[i] <= 0.6 for i in (0, 2, 4))
+    assert all(distances[i] > 0.6 for i in (1, 3, 5))
+    assert distances[6] == pytest.approx(0.5)
+    assert min(distances[7:]) > 0
 
 
 @needs_cli
