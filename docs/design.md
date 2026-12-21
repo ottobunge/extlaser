@@ -137,13 +137,13 @@ concave corner:
 * a top ring under the lid.
 
 Below the deck is the electronics bay (104 mm clear); above it the cutting
-chamber.  The plywood walls screw to the frame's outer faces, so every panel
-is a flat sheet with holes on the slot lines and no folds: the door is the
-whole front wall, on a lift-off hinge at its bottom edge that drops it forward
-and down; the lid is 3 mm polycarbonate.
+chamber. The flat plywood walls screw to the frame's outer faces. Most of
+the front is a door that drops forward and down on two lift-off hinges.
+A 110 mm fixed front strip at the left carries the meter. The left hinge
+sits 38 mm in from the door's new left edge. The lid is 3 mm polycarbonate.
 
 The door carries a window over the bed: an opening across the band between the
-mid ring and the top ring, set in from the posts.  A 3 mm acrylic pane lies
+mid ring and the top ring, between the meter strip and the right post. A 3 mm acrylic pane lies
 flat on the door's inside, 20 mm past the opening on every side, and four
 plywood strips clamp it (the bottom and top ones the whole width of the pane,
 the other two between them), each screwed through door, pane and strip with
@@ -153,7 +153,7 @@ short of every member in its depth: the posts' brackets, the mid ring, and the
 top corners' brackets, whose diagonal webs bring the pane's top edge 18 mm
 below the top ring.  (`Layout.window()` refuses an opening under 60 x 60 mm;
 nothing inside the allowed inputs comes near it: the smallest of the three
-machines in `machines/` gets 988 x 165 mm.)
+machines in `machines/` gets 896 x 165 mm.)
 
 The deck's opening takes the bed: a honeycomb panel on a steel tray on a small
 2020 frame hung from the deck's underside by printed Z brackets, so the bed
@@ -214,6 +214,38 @@ order: left of the bed, right of it, under it (less headroom), in front of it
 are placed first, the laser PSU (its class's envelope) last, near the tube's
 HV end.  If nothing fits the build stops and says so: enlarge the work area.
 
+## Tube current meter
+
+The 85C1-A is a class 2.5 analogue DC meter with a white 0–30 mA scale and
+a red pointer. Its bezel is 64 × 56.5 × 3 mm and the model is 65 mm deep.
+The 60 × 52.5 × 62 mm case assumes a 2 mm setback inside the bezel on
+each side. The two rear terminals are 51 mm apart in the CAD, as listed
+in the manual's specification table. The illustration gives 51 mm for
+the outer pair and 15 mm for the inner pair. Verify the supplied meter
+and its connections before cutting or wiring.
+
+The dial faces forward on the fixed strip left of the door. Its centre
+is 64 mm from the strip's left edge and 85 mm below the top of the frame.
+Cut the fascia opening to 64.5 × 57 mm and fasten the 2 mm aluminium trim
+plate over it. The trim's smaller opening gives the bezel a seat. Insert
+the meter from the front and fit the two rear plates and nuts to the M3
+mounting studs. The bottom channels in the case give tool access to the
+nuts, and the rear terminals face into the chamber. Shim
+the two plywood overlap strips 0.4 mm behind the fascia, where they cover
+the seam while the door clears them.
+
+Wire the meter in series in the tube's return circuit as shown in the
+tube and power supply manufacturers' diagrams. It reads actual tube
+current independently of the controller's request. A LightBurn power
+percentage is a request to the power supply and does not correspond to
+the same percentage of the tube's rated current or its optical output.
+Watch the meter while setting maximum power to stay within the tube
+manufacturer's current limit. CAD shows the meter placement. The BOM
+lists the two leads and the high-voltage wiring is omitted from the model.
+
+> Have the high-voltage system installed and checked by someone qualified to work with laser power supplies.
+> Even the return circuit can become hazardous under fault conditions.
+
 ## The bought-in parts it assumes
 
 | Part | Modelled as | Where to change it |
@@ -230,6 +262,7 @@ HV end.  If nothing fits the build stops and says so: enlarge the work area.
 | T8 screw, brass nut, 8 mm shaft, coupler | 8 mm screw; nut body 10.2, flange 18 x 3; coupler 19 x 25 | `T8_NUT`, the builders in `extlaser/parts.py` |
 | Honeycomb bed | the work area, 10 mm thick, modelled solid | `honeycomb()` |
 | Window pane | 3 mm clear acrylic, cut like a panel | `door_window()` |
+| Tube current meter | 85C1-A, class 2.5, 0–30 mA DC, 64 × 56.5 mm bezel and 65 mm overall depth | `METER` in `extlaser/layout.py` |
 
 Measure what you can actually buy and change the table before cutting
 anything: a different carriage or tube moves every hole and wall that depends
@@ -238,8 +271,8 @@ on it, which is the point of generating the machine.
 ## What is simplified or left out
 
 * **Belts** are placed as rigid home-pose models, with the open belt's cut length in the BOM.
-* **Fasteners** are listed in the BOM. The three idler axle screws and the
-  foot studs, spacers, washers and nuts also have placed geometry.
+* **Fasteners** are listed in the BOM. The three idler axle screws, foot studs,
+  spacers, washers and nuts, and meter clamp nuts also have placed geometry.
 * **T-slots** in the extrusion are a simplified profile: a 6.2 mouth and an
   8 mm channel; it stands in for the real T and is narrower than a T-nut.
 * **Wiring, hose and ducting** are listed to buy and not placed.
@@ -274,8 +307,8 @@ With `solidcraft-cli`:
 * the checked bodies form one connected group;
 * the STLs of the printed parts enclose the same volume as their solids.
 
-The default build has 76 distinct parts in 184 placements. Its rigid-body
-verification covers 181 bodies, 14 poses and four sweeps.
+The default build has 83 distinct parts in 193 placements. Its rigid-body
+verification covers 190 bodies, 14 poses and four sweeps.
 
 A build prints the verdict and exits with status 1 if any check fails;
 `reports/verification.json` holds the detail.

@@ -40,7 +40,12 @@ def bom_markdown(m: Machine) -> str:
     out += ["", "Which members take which length:", ""]
     out.append(_table(["Member", "Profile", "Length", "In"], [[mem.name, mem.profile, f"{mem.length:g} mm", "gantry" if mem.group == "gantry" else "frame"] for mem in L.members]))
     out += ["", "## Sheet to cut (DXF in `dxf/`)", ""]
-    out.append(_table(["Part number", "Part", "Size", "Qty", "Material", "Mass each"], [[pn, p.name, " x ".join(f"{v:g}" for v in m.part_info[p.name]["size_mm"][:2]), n, p.material, f"{m.part_info[p.name]['volume_cm3'] * 0.65:.0f} g"] for pn, p, n in by_kind["panel"]]))
+    rows = []
+    for pn, part, n in by_kind["panel"]:
+        info = m.part_info[part.name]
+        mass = info["volume_cm3"] * DENSITY["plywood"] if "plywood" in part.material else info["mass_g"]
+        rows.append([pn, part.name, " x ".join(f"{v:g}" for v in info["size_mm"][:2]), n, part.material, f"{mass:.0f} g"])
+    out.append(_table(["Part number", "Part", "Size", "Qty", "Material", "Mass each"], rows))
     out += ["", "## Parts to print (STL in `stl/`)", ""]
     total = 0.0
     rows = []
@@ -73,10 +78,12 @@ def cut_list_markdown(m: Machine) -> str:
     out += ["## Sheets", ""]
     area = 0.0
     rows = []
+    counts = m.assembly.counts()
     for name, part in m.parts.items():
-        if part.kind == "panel" and m.assembly.counts().get(name):
+        if part.kind == "panel" and (n := counts.get(name)):
             w, d = m.part_info[name]["size_mm"][:2]
-            area += w * d
+            if "plywood" in part.material:
+                area += n * w * d
             rows.append([part.part_number, name, f"{w:g} x {d:g} mm", f"{m.part_info[name]['size_mm'][2]:g} mm", part.material])
     out.append(_table(["Part number", "Part", "Size", "Thickness", "Material"], rows))
     sheets = area / (1220 * 610) * 1.35  # a third lost to kerf and margins

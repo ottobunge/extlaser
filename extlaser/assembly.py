@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass
 
 from .dsl import ROT, axis_angle
-from .layout import AZ15, FOOT, Layout, ceil_to
+from .layout import AZ15, FOOT, METER, Layout, ceil_to
 
 C45 = math.sqrt(0.5)
 
@@ -106,6 +106,19 @@ class Assembly:
         A(None, "right_panel", "wall_right", (Lo / 2, yf - 18, 0), "YZ")
         A(None, "rear_panel", "wall_rear", (Lo / 2, yr + 20, 0), "XZm")
         A(None, "top_panel", "lid", (-Lo / 2, yf - 20, H))
+        plate = L.meter()
+        A(None, "front_fascia", "front_fascia", plate["fascia"], "XZ")
+        for i, (x, y, z, height) in enumerate(plate["lips"], 1):
+            name = f"fascia_lip_{i}"
+            A(None, name, name, (x, y, z + height), ((1, 0, 0), (0, 0, -1), (0, 1, 0)))
+        tx, ty, tz = plate["trim"]
+        tw, th, _ = METER["trim"]
+        A(None, "meter_trim", "meter_trim", (tx - tw / 2, ty, tz - th / 2), "XZ")
+        A(None, "tube_current_meter", "tube_current_meter", plate["origin"], "XZ")
+        cx, cz, _ = METER["clamp_hole"]
+        for i, (x, y, z) in enumerate(plate["studs"], 1):
+            A(None, "meter_clamp", f"meter_clamp_{i}", (x + cx, y, z - cz), "XZm")
+            A(None, "meter_nut", f"meter_nut_{i}", (x, y + METER["clamp"][2], z), "XZm")
         # the door's hinges: knuckles and pins on the bottom front rail
         for i, xh in enumerate(L.hinge_x()):
             A(None, "door_hinge_frame", f"hinge_frame_{i + 1}", (xh, yf - 20, 0))
@@ -184,15 +197,15 @@ class Assembly:
 
         # --- door: turns down and forward about the hinge axis.  Its window rides with it:
         # the pane on the door's inside, past the opening all round, and the strips clamping the pane's edges.
-        A("door", "door", "door_panel", (-Lo / 2, yf - 20, L.door_z0), "XZ")
+        A("door", "door", "door_panel", (L.door_x0, yf - 20, L.door_z0), "XZ")
         x0, y0, x1, y1 = L.window()["opening"]
         ring = L.window()["ring"]
         yd, zw = yf - 20 + L.window()["pane_t"], L.door_z0  # the pane's near face; the opening's lower edge
-        A("door", "door_window", "window", (x0 - ring - Lo / 2, yd, zw + y0 - ring), "XZ")
-        A("door", "window_strip_h", "strip_bottom", (x0 - ring - Lo / 2, yd + t, zw + y0 - ring), "XZ")
-        A("door", "window_strip_h", "strip_top", (x0 - ring - Lo / 2, yd + t, zw + y1), "XZ")
-        A("door", "window_strip_v", "strip_left", (x0 - ring - Lo / 2, yd + t, zw + y0), "XZ")
-        A("door", "window_strip_v", "strip_right", (x1 - Lo / 2, yd + t, zw + y0), "XZ")
+        A("door", "door_window", "window", (x0 - ring + L.door_x0, yd, zw + y0 - ring), "XZ")
+        A("door", "window_strip_h", "strip_bottom", (x0 - ring + L.door_x0, yd + t, zw + y0 - ring), "XZ")
+        A("door", "window_strip_h", "strip_top", (x0 - ring + L.door_x0, yd + t, zw + y1), "XZ")
+        A("door", "window_strip_v", "strip_left", (x0 - ring + L.door_x0, yd + t, zw + y0), "XZ")
+        A("door", "window_strip_v", "strip_right", (x1 + L.door_x0, yd + t, zw + y0), "XZ")
         for i, xh in enumerate(L.hinge_x()):
             A("door", "door_hinge_leaf", f"hinge_leaf_{i + 1}", (xh, yf - 31, 8))
 
@@ -257,6 +270,9 @@ class Assembly:
             (f"HWR-M4-{ceil_to(L.panel_t + 10, 5):g}-LIMIT", f"M4 x {ceil_to(L.panel_t + 10, 5):g} screw, nut and washer", "2", "Y home switch bracket through the deck"),
             ("HWR-M5-45-AZ15", "M5 x 45 screw, nut and washer", "2", f"through the {AZ15['height']:g} mm interlock body into the frame bracket"),
             ("HWR-M4-AZ15-KEY", "Tamper-resistant M4 through-screw, washer and locknut", "2", "actuator and its wedge to the door"),
+            ("HWR-M3-AMM-TRIM", "M3 through-screw, washer and nut", "4", "aluminium meter trim plate to the front fascia"),
+            ("HWR-M3-FASCIA-LIP", "M3 through-screw, shim and locknut", "4", f"seam strips, with {L.meter()['lip_gap']:g} mm shims at the fascia"),
+            ("HWR-AMM-LEAD", "Insulated tube current meter lead", "2", "size and terminate per the tube and power supply manufacturers"),
             ("PUR-CHILLER", "CW-3000 water chiller and 6 mm hose", "1", "cools the tube"),
             ("PUR-AIRPUMP", "Air pump, 6 mm hose and a valve", "1", "air assist"),
             ("PUR-EXHAUST", "Extractor fan, 100 mm, with 2 m of duct", "1", "fume extraction"),

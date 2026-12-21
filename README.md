@@ -34,7 +34,7 @@ build/lc400x300x50-50w/
   step/       the assembly (lc400x300x50-50w.step), every part, and the four moving groups:
               sub_gantry, sub_head, sub_lens, sub_door
   stl/        the printed parts
-  dxf/        the sheets to cut (the plywood panels, the window pane), each with its
+  dxf/        the sheets to cut (plywood panels, the window pane and meter plates), each with its
               holes and notches
   renders/    pictures of the machine closed, open and cut away, and a GLB to view it in
   reports/    bom.md (what to cut, print and buy), cut-list.md (bars and sheets),
@@ -48,7 +48,7 @@ build/lc400x300x50-50w/
 
 ## How the machine is arranged
 
-* **Frame**: 2020 and 2040 aluminium extrusion with inside corner brackets, the way Voron printers are built, so every panel is a flat plywood sheet with holes on the slot lines and no folds. The front wall is the door, on a lift-off hinge, with a window over the bed: a 3 mm acrylic pane held on the door's inside by plywood strips.
+* **Frame**. The plywood walls screw to 2020 and 2040 extrusion. Most of the front is a lift-off door with a 3 mm acrylic window over the bed. The fixed strip at the left carries the tube current meter.
 * **Motion**. The X belt's front strand grips the head. On each Y belt, both ends of the same strand seat against a 3 mm web in the clamp under the moving joint plate. The other strand runs freely through the block. The default cut lengths are 1,076.3 mm for X and 885.3 mm for each Y belt. Focus (Z) uses a NEMA17, a T8 lead screw and a guide rod.
 * **Homing**. The west belt clamp trips X at the west end of the gantry beam. The left joint plate trips Y at the front of the left rail. The lens carriage trips Z at the top of its travel, against a switch hanging from the head shelf. Use these switches for homing and configure software travel limits for all three axes.
 * **Door interlock**. The AZ15 body hangs below the front top rail near the right end. Its B1 key mounts on the inside of the door at the top latch edge. Wire the interlock to disable laser firing when the door opens, with axis motion remaining available. The CAD shows placement only.
@@ -56,7 +56,22 @@ build/lc400x300x50-50w/
 * **Optics**: the tube along the rear wall on printed cradles, three 20 mm silicon mirrors on printed mounts (fixed, on the gantry, on the head), a lens tube and an air nozzle.
 * **Electronics**. A BIGTREETECH Octopus (CB1), a 24 V PSU and the laser PSU sit in a bay under the deck.
 
-The default assembly places 76 distinct parts in 184 occurrences, including the belts, home switches, door interlock and feet. The BOM also lists hardware and equipment such as T-nuts, wiring and the chiller. [Design notes](docs/design.md)
+The default assembly places 83 distinct parts in 193 occurrences, including the belts, home switches, door interlock, feet and tube current meter. The BOM also lists hardware and equipment such as T-nuts, wiring and the chiller. [Design notes](docs/design.md)
+
+## Tube current meter
+
+The fixed panel to the left of the door carries a front-facing 85C1-A
+analogue DC meter with a 0–30 mA scale. Wire it in series in the tube's
+return circuit as shown in the tube and power supply manufacturers'
+diagrams. The meter shows the actual tube current independently of the
+controller's request. A LightBurn power percentage is a request to the
+power supply and does not correspond to the same percentage of the tube's
+rated current or optical output. Watch the meter while setting maximum
+power to stay within the tube manufacturer's current limit. The CAD shows
+the meter placement. Its two leads are listed in the BOM.
+
+> Have the high-voltage system installed and checked by someone qualified to work with laser power supplies.
+> Even the return circuit can become hazardous under fault conditions.
 
 ## How it is checked
 
@@ -72,7 +87,7 @@ The default assembly places 76 distinct parts in 184 occurrences, including the 
 * the machine is one connected thing: no part floats free of the rest (parts within 0.6 mm of each other count as touching);
 * every picture holds its whole machine: the camera is worked out from what the kernel measures, and the picture's own pixels are read back to confirm nothing ran off an edge.
 
-For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 181 checked bodies form one connected group. The three belts are rigid home-pose representations and are excluded from the motion and support checks. `reports/summary.json` lists those exclusions.
+For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 190 checked bodies form one connected group. The three belts are rigid home-pose representations and are excluded from the motion and support checks. `reports/summary.json` lists those exclusions.
 
 `task test:all` runs the same build on a 150 x 150 x 20 mm machine and checks its ten pictures too.
 
@@ -110,7 +125,7 @@ All eight are of the default machine, straight from `task build`.  A build write
 | | |
 | --- | --- |
 | ![Shut, from the front corner](docs/renders/iso.png) | ![From the front](docs/renders/front.png) |
-| Shut, from the front corner. | From the front: the window in the door, over the bed. |
+| Shut, from the front corner. | From the front, the tube current meter sits on the fixed strip to the left of the door window. |
 | ![Lid off, from above](docs/renders/top_open.png) | ![Cut at beam height, from above](docs/renders/beam_path.png) |
 | Lid off, from above: the tube along the rear wall, the two turning mirrors, the gantry, the head and the bed. | Cut at beam height, from above: tube, mirrors, gantry and head. |
 | ![Cut across the top of the bay](docs/renders/bay.png) | ![Front wall and door cut away](docs/renders/cutaway_front.png) |

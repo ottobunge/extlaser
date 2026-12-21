@@ -213,17 +213,18 @@ def test_door_hinge_axis_is_in_front_of_and_below_the_door(layout):
     assert abs(layout.hinge_x()[0]) < layout.Lx_in / 2 - 20.0
 
 
-def test_door_window_spans_the_front_between_the_corner_posts(layout):
-    """The opening takes the width inside the front posts' top corner brackets and the band between the front mid rail and those brackets, 2 mm and a 20 mm ring clear of each."""
+def test_door_window_spans_between_the_fascia_and_the_right_post(layout):
+    """The opening lies above the front mid rail, inside the right post and the door's seam strips."""
     x0, y0, x1, y1 = layout.window()["opening"]
-    assert (x0, x1) == pytest.approx((24.0 + 2.0 + 20.0, layout.Lx_o - 24.0 - 2.0 - 20.0))  # the brackets' upright leaves stand 4 mm off the posts
+    assert (x0, x1) == pytest.approx((6.0 + 20.0, layout.door_w - 24.0 - 2.0 - 20.0))
     assert y0 == pytest.approx(layout.z_mid + 20.0 + 2.0 + 20.0 - layout.door_z0)
     down = math.ceil(BRACKET_WEB_REACH + 2.0 * math.sqrt(2.0) - (BRACKET["leaf"] + 2.0))  # the pane's top: 2 mm across each bracket's diagonal web
     assert down == 18.0
     assert y1 == pytest.approx(layout.H - BRACKET["size"] - down - 20.0 - layout.door_z0)
     # each of the pane's top corners clears its bracket's diagonal web by 2 mm, measured out along the post and down along the rail
     px0, _py0, px1, py1 = layout.window()["pane"]
-    for edge in (px0, layout.Lx_o - px1):
+    assert px0 == 6.0
+    for edge in (px0 + layout.fascia_w + layout.door_gap, layout.door_w - px1):
         beyond_post, below_rail = edge - BRACKET["size"], layout.H - BRACKET["size"] - (layout.door_z0 + py1)
         assert beyond_post + below_rail >= BRACKET_WEB_REACH + 2.0 * math.sqrt(2.0) - 1e-6
     assert x1 - x0 >= 60.0 and y1 - y0 >= 60.0

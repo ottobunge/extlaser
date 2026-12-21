@@ -62,6 +62,15 @@ FOOT = {
     "bore": 9.0, "spacer_d": 22.0, "washer_d": 16.0, "washer_t": 1.6,
     "nut_flats": 13.0, "nut_t": 4.0,
 }
+METER = {
+    "bezel": (64.0, 56.5, 3.0), "case": (60.0, 52.5, 62.0), "cutout": (64.5, 57.0),
+    "trim": (84.0, 74.0, 2.0), "trim_opening": (61.0, 54.6),
+    "trim_screws": ((-31.0, 33.5), (31.0, 33.5), (-15.0, -33.5), (15.0, -33.5)),
+    "stud_pitch": 51.0, "stud_z": -25.5, "stud_d": 3.0, "stud_length": 22.0,
+    "terminal_pitch": 51.0, "terminal_d": 4.0, "terminal_well": (10.0, 5.5),
+    "clamp": (12.0, 13.0, 2.0), "clamp_hole": (6.0, 10.0, 3.4),
+    "nut_flats": 5.5, "nut_t": 2.4,
+}
 
 
 def ceil_to(value: float, step: float) -> float:
@@ -251,6 +260,10 @@ class Layout:
         self.door_z0 = 17.0  # the door's bottom edge: above the hinge knuckles
         self.Lx_in = ceil_to(max(X + 2 * K + 100.0, 2 * (self.xL + 75.0 + T)), 5.0)  # clear width inside the walls
         self.Lx_o = self.Lx_in + 40.0
+        self.fascia_w = 110.0  # fixed front strip between the left post and the door
+        self.door_gap = 2.0
+        self.door_x0 = -self.Lx_o / 2 + self.fascia_w + self.door_gap
+        self.door_w = self.Lx_o / 2 - self.door_x0
         self.Lr_x = ceil_to(X + 50.0, 50.0)  # X rail length (stock multiples of 50)
         self.x_out = self.xL + 50.0  # tube output end (west)
         self.x_hv = self.x_out + T  # tube HV end (east)
@@ -424,7 +437,7 @@ class Layout:
 
     def hinge_x(self) -> list[float]:
         """The two door hinges, inboard of the posts."""
-        return [-(self.Lx_in / 2 - 60.0), self.Lx_in / 2 - 60.0]
+        return [self.door_x0 + 38.0, self.Lx_in / 2 - 60.0]
 
     @property
     def standing_height(self) -> float:
@@ -501,11 +514,32 @@ class Layout:
             "hinge": (hinge_y, hinge_z),
         }
 
+    def meter(self) -> dict:
+        """Positions in world coordinates, with the fascia cutout in its own sheet coordinates."""
+        m = METER
+        x0, panel_y = -self.Lx_o / 2, self.y_front - 20.0
+        px, pz = 64.0, self.H - 85.0
+        x, outer_y = x0 + px, panel_y - self.panel_t
+        trim_t = m["trim"][2]
+        cut_w, cut_h = m["cutout"]
+        lip_w, lip_gap = 18.0, 0.4  # shims set the overlap behind the door without binding it
+        lip_x = self.door_x0 + 5.0 - lip_w
+        lips = [(lip_x, panel_y + lip_gap, z, hi - z) for z, hi in (
+            (self.z_base, self.z_mid), (self.z_mid + 20, self.H - 20),
+        )]
+        return {
+            "fascia": (x0, panel_y, 0), "origin": (x, outer_y - trim_t, pz),
+            "trim": (x, outer_y, pz), "centre": (px, pz),
+            "cutout": (px - cut_w / 2, pz - cut_h / 2, px + cut_w / 2, pz + cut_h / 2),
+            "studs": [(x + dx, panel_y, pz + m["stud_z"]) for dx in (-m["stud_pitch"] / 2, m["stud_pitch"] / 2)],
+            "lips": lips, "lip_w": lip_w, "lip_gap": lip_gap, "lip_screw_x": 5.0, "lip_screw_end": 20.0,
+        }
+
     def window(self) -> dict:
         """The door's window, in the door's own frame (see `parts.panels`): x from its left edge, y from its bottom edge.
 
-        The opening runs nearly the whole width between the corner posts and
-        the band between the front mid rail and the top rail, so the bed and
+        The opening runs nearly the whole width between the meter fascia and
+        the right post, in the band between the front mid and top rails, so the bed and
         the head stay in view while the door is shut.  An acrylic pane lies on
         the inside of the door over the opening, held by a ring of plywood
         strips, and the pane stops 2 mm short of every frame member behind
@@ -517,7 +551,7 @@ class Layout:
         ring, clear, t, pane = 20.0, 2.0, self.panel_t, 3.0  # the strips are cut from the panel stock; the pane is 3 mm acrylic
         out = BRACKET["leaf"] + clear  # the pane's edge stands this far beyond the post's face: 2 mm off the brackets' upright leaves
         down = ceil_to(BRACKET_WEB_REACH + clear * math.sqrt(2.0) - out, 1.0)  # and its top this far below the top rail's face: 2 mm across the webs
-        x0, x1 = 20.0 + out + ring, self.Lx_o - 20.0 - out - ring
+        x0, x1 = out + ring, self.door_w - 20.0 - out - ring
         y0 = self.z_mid + 20.0 - self.door_z0 + clear + ring  # above the front mid rail
         y1 = self.H - 20.0 - down - self.door_z0 - ring
         if x1 - x0 < 60.0 or y1 - y0 < 60.0:
@@ -636,6 +670,8 @@ class Layout:
             for y in (edge_v, h - edge_v):
                 pts += [(x, y) for x in fill(10.0, w - 10.0, pitch)]
             rows[name] = pts
+        rows["fascia"] = [(10.0, z) for z in (10.0, self.z_mid + 10, self.H - 10.0)]
+        rows["fascia"] += [(self.fascia_w - 10, z) for z in (10.0, self.z_mid + 10, self.H - 10.0)]
         return rows
 
     # ------------------------------------------------------------------ misc

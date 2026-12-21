@@ -10,7 +10,7 @@ import math
 from dataclasses import dataclass
 
 from .dsl import ROT, Script
-from .layout import AZ15, BRACKET, FOOT, KW12, STOP_CAM, Layout
+from .layout import AZ15, BRACKET, FOOT, KW12, METER, STOP_CAM, Layout
 
 # Colours (appearance.assign takes "#rrggbb").
 PLY = "#d9b98a"
@@ -954,19 +954,115 @@ def feet_parts(L: Layout) -> list[Part]:
         parts.append(_turns(name, desc, pn, desc, [("ring", (0, 0, 0), height, d, "Z")],
                            [((0, 0, -1), height + 2, f["bore"], "Z")],
                            bbox=((-d / 2, -d / 2, 0), (d / 2, d / 2, height))))
-    s = Script("M8 thin nut")
-    half = f["nut_flats"] / 2
+    parts.append(_hex_nut("foot_nut", "HWR-M8-THIN", "M8 thin hex nut, 13 mm across flats",
+                          f["nut_flats"], f["nut_t"], f["stud_d"]))
+    return parts
+
+
+def _hex_nut(name: str, pn: str, title: str, flats: float, thickness: float, bore: float) -> Part:
+    s = Script(title)
+    half = flats / 2
     radius = half / math.cos(math.pi / 6)
     s.add("sketch.create", plane="XY", name="hex")
     s.add("sketch.line", points=[(radius * math.cos(i * math.pi / 3), radius * math.sin(i * math.pi / 3))
                                  for i in range(6)], closed=True)
     s.add("sketch.finish")
-    s.add("solid.extrude", distance=f["nut_t"], body_name="nut", sketch="hex")
-    s.cut_cyl("nut", (0, 0, -1), f["nut_t"] + 2, f["stud_d"])
-    parts.append(_part("foot_nut", s.title, "purchased", "HWR-M8-THIN",
-                       "M8 thin hex nut, 13 mm across flats", s, "nut", STEEL, material="steel",
-                       bbox=((-radius, -half, 0), (radius, half, f["nut_t"]))))
-    return parts
+    s.add("solid.extrude", distance=thickness, body_name="nut", sketch="hex")
+    s.cut_cyl("nut", (0, 0, -1), thickness + 2, bore)
+    return _part(name, title, "purchased", pn, title, s, "nut", STEEL, material="steel",
+                 bbox=((-radius, -half, 0), (radius, half, thickness)))
+
+
+def _meter_dial(s: Script, z: float) -> tuple[list, list]:
+    """Keep the ink and pointer slightly proud so the renderer resolves their face colours."""
+    mark_t, needle_t = 0.18, 0.45
+    s.add("sketch.create", plane="XY", offset=z, name="dial_scale")
+    marks: list = []
+
+    def label_rect(x, y, w, h):
+        s.sketch_rect((x - w / 2, y - h / 2), (x + w / 2, y + h / 2))
+        marks.append((x, y, z + mark_t))
+
+    def radial(r, theta, offset=0):
+        return (r * math.sin(theta) + offset * math.cos(theta),
+                -15 + r * math.cos(theta) - offset * math.sin(theta))
+
+    for i in range(31):
+        angle = math.radians(-48 + 96 * i / 30)
+        major = i % 5 == 0
+        inside, width = (29.0, 0.30) if major else (30.4, 0.16)
+        s.add("sketch.line", closed=True, points=[
+            radial(inside, angle, -width), radial(32, angle, -width),
+            radial(32, angle, width), radial(inside, angle, width),
+        ])
+        marks.append((*radial((inside + 32) / 2, angle), z + mark_t))
+        if major:
+            x, y = radial(36, angle)
+            digits = str(i)
+            for j, digit in enumerate(digits):
+                dx = x + (j - (len(digits) - 1) / 2) * 2.2
+                segments = ((0, 1.4, 1.22, 0.28), (0.79, 0.71, 0.28, 1.03),
+                            (0.79, -0.71, 0.28, 1.03), (0, -1.4, 1.22, 0.28),
+                            (-0.79, -0.71, 0.28, 1.03), (-0.79, 0.71, 0.28, 1.03),
+                            (0, 0, 1.22, 0.28))
+                for k in {"0": "012345", "1": "12", "2": "01346", "3": "01236", "5": "02356"}[digit]:
+                    sx, sy, w, h = segments[int(k)]
+                    label_rect(dx + sx, y + sy, w, h)
+
+    # Two filled letter shapes below the pointer's pivot.
+    for points, mark in (
+        ([(-4.5, -22), (-4.5, -18), (0, -18), (0, -22), (-0.55, -22), (-0.55, -18.55),
+          (-1.9, -18.55), (-1.9, -22), (-2.45, -22), (-2.45, -18.55), (-3.95, -18.55), (-3.95, -22)], (-2.2, -18.25)),
+        ([(1, -22), (2.65, -17.5), (3.45, -17.5), (5.1, -22), (4.4, -22),
+          (3.9, -20.6), (2.2, -20.6), (1.7, -22)], (3, -18)),
+    ):
+        s.add("sketch.line", closed=True, points=points)
+        marks.append((*mark, z + mark_t))
+    s.add("sketch.finish")
+    s.add("solid.extrude", distance=mark_t, targets=["bezel"], sketch="dial_scale", operation="join")
+    s.add("sketch.create", plane="XY", offset=z, name="dial_pointer")
+    s.add("sketch.line", closed=True, points=[(-0.65, -16), (0.65, -16), (0.35, 13), (-0.35, 13)])
+    s.add("sketch.finish")
+    s.add("solid.extrude", distance=needle_t, targets=["bezel"], sketch="dial_pointer", operation="join")
+    return marks, [(0, -5, z + needle_t)]
+
+
+def tube_current_meter() -> Part:
+    """An 85C1-A panel meter, local Z outwards and origin at the back of the bezel."""
+    m = METER
+    w, h, t = m["bezel"]
+    cw, ch, depth = m["case"]
+    s = Script("85C1-A tube current meter")
+    s.box("bezel", (-w / 2, -h / 2, 0), (w, h, t))
+    s.box("case", (-cw / 2, -ch / 2, -depth), (cw, ch, depth))
+    for i, x in enumerate((-m["stud_pitch"] / 2, m["stud_pitch"] / 2)):
+        clearance = m["clamp"][0] / 2 + 0.5
+        slot_top = m["stud_z"] + 3.5
+        s.cut_box("case", (x - clearance, -ch / 2 - 1, -depth - 1),
+                  (2 * clearance, slot_top + ch / 2 + 1, depth + 2))
+        s.cyl(f"mount_{i}", (x, m["stud_z"], -m["stud_length"]), m["stud_length"], m["stud_d"])
+    well_d, well_depth = m["terminal_well"]
+    terminals = []
+    for i, x in enumerate((-m["terminal_pitch"] / 2, m["terminal_pitch"] / 2)):
+        s.cut_cyl("case", (x, 0, -depth - 1), well_depth + 1, well_d)
+        terminal = f"terminal_{i}"
+        s.cyl(terminal, (x, 0, -depth), well_depth, m["terminal_d"])
+        terminals.append(terminal)
+    s.join("bezel", ["case", "mount_0", "mount_1", *terminals])
+    dial = t - 0.6
+    s.cut_box("bezel", (-29, -24, dial), (58, 48, 1.6))
+    marks, red = _meter_dial(s, dial)
+    part = _part("tube_current_meter", s.title, "purchased", "PUR-85C1-A",
+                 "85C1-A analogue DC milliammeter, 0-30 mA, class 2.5", s, "bezel", BLACK,
+                 bbox=((-w / 2, -h / 2, -depth), (w / 2, h / 2, t)), material="electronics")
+    look = Script("Dial appearances")
+    look.add("appearance.assign", body=part.name, faces=[(10, -6, dial)], color="#f7f7f5")
+    look.add("appearance.assign", body=part.name, faces=marks, color="#17191c")
+    look.add("appearance.assign", body=part.name, faces=red, color="#d62828")
+    look.add("appearance.assign", body=part.name,
+             faces=[(x, 0, -depth) for x in (-m["terminal_pitch"] / 2, m["terminal_pitch"] / 2)], color=BRASS)
+    part.script["commands"][-1:-1] = look.commands
+    return part
 
 
 # ---------------------------------------------------------------- sheet parts
@@ -1141,14 +1237,38 @@ def panels(L: Layout) -> list[Part]:
     cx, cy = X / 2 + 4.0, Y / 2 + 38.0  # the bed opening
     out.append(panel("deck_panel", "Deck panel", "PNL-DECK", "Deck panel: floor of the cutting chamber, with the bed opening", bw, bh, holes=holes, notches=[*corners, (-cx + ox, -cy - oy, cx + ox, cy - oy)], t=t, material=f"{t:g} mm plywood"))
 
-    # Door: local x = world x + Lo/2, local y = world z - 17.
+    # The static fascia is flush with the door and covers the left post.
+    m = L.meter()
+    px, pz = m["centre"]
+    face_holes = [(x, z, 4.5) for x, z in fix["fascia"]]
+    face_holes += [(px + dx, pz + dz, 3.4) for dx, dz in METER["trim_screws"]]
+    for i, (x, _, z, height) in enumerate(m["lips"], 1):
+        pitch = m["lip_screw_end"]
+        holes = [(m["lip_screw_x"], v, 3.4) for v in (pitch, height - pitch)]
+        face_holes += [(x - m["fascia"][0] + hx, z + hz, d) for hx, hz, d in holes]
+        out.append(panel(f"fascia_lip_{i}", "Fascia overlap strip", f"PNL-FASCIA-LIP-{i}",
+                         "Covers the fascia-to-door seam behind the door", m["lip_w"], height,
+                         holes=holes, t=t, material=f"{t:g} mm plywood"))
+    out.append(panel("front_fascia", "Front meter fascia", "PNL-FASCIA", "Fixed front strip with milliammeter cutout",
+                     L.fascia_w, H, holes=face_holes, notches=[m["cutout"]], t=t, material=f"{t:g} mm plywood"))
+    tw, th, tt = METER["trim"]
+    ow, oh = METER["trim_opening"]
+    trim_holes = [(tw / 2 + dx, th / 2 + dz, 3.4) for dx, dz in METER["trim_screws"]]
+    out.append(panel("meter_trim", "Meter trim plate", "PNL-AMM-TRIM", "Aluminium trim plate for the meter bezel",
+                     tw, th, holes=trim_holes, notches=[((tw - ow) / 2, (th - oh) / 2, (tw + ow) / 2, (th + oh) / 2)],
+                     t=tt, material=f"{tt:g} mm aluminium", colour=BLACK))
+    cw, ch, ct = METER["clamp"]
+    out.append(panel("meter_clamp", "Meter clamp", "PNL-AMM-CLAMP", "Steel rear clamp plate on the meter's M3 stud",
+                     cw, ch, holes=[METER["clamp_hole"]], t=ct, material=f"{ct:g} mm steel sheet", colour=STEEL))
+
+    # Door: local x = world x - door_x0, local y = world z - door_z0.
     win = L.window()
-    dh = [(xh + dx + Lo / 2, z - L.door_z0, 3.2) for xh in L.hinge_x() for dx in (-23.5, 23.5) for z in (30.0, 44.0)]
+    dh = [(xh + dx - L.door_x0, z - L.door_z0, 3.2) for xh in L.hinge_x() for dx in (-23.5, 23.5) for z in (30.0, 44.0)]
     kx, _, kz = L.interlock()["key"]
-    dh += [(kx + dx + Lo / 2, kz - L.door_z0, 4.5) for dx in (-AZ15["mount_x"], AZ15["mount_x"])]
+    dh += [(kx + dx - L.door_x0, kz - L.door_z0, 4.5) for dx in (-AZ15["mount_x"], AZ15["mount_x"])]
     out.append(
         panel(
-            "door", "Door", "PNL-DOOR", "Front door on a lift-off hinge, opening forward", Lo, H - L.door_z0,
+            "door", "Door", "PNL-DOOR", "Front door on a lift-off hinge, opening forward", L.door_w, H - L.door_z0,
             holes=[*dh, *((x, y, 4.5) for x, y in win["screws"])], notches=[win["opening"]], t=t, material=f"{t:g} mm plywood, acrylic window",
         )
     )
@@ -1224,6 +1344,8 @@ def all_parts(L: Layout) -> dict[str, Part]:
         controller(), psu_laser(L), psu_24v(), honeycomb(L),
         kw12_switch(), *(endstop_bracket(L, axis) for axis in "xyz"),
         az15_body(), az15_key(), *interlock_brackets(L), *feet_parts(L),
+        tube_current_meter(), _hex_nut("meter_nut", "HWR-AMM-M3", "M3 meter mounting nut",
+                                      METER["nut_flats"], METER["nut_t"], METER["stud_d"]),
         xy_joint_plate(L),
         x_motor_mount(L), x_idler_mount(L), idler_pedestal(L),
         belt_clamp(L), y_belt_clamp(L), motor_tower(L), m1_tower(L),

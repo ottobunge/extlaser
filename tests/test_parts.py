@@ -8,7 +8,7 @@ from extlaser.assembly import SUBS, Assembly, Occ, rotation
 from extlaser.boxes import frame_boxes, overlaps
 from extlaser.build import machine_id
 from extlaser.dsl import ROT
-from extlaser.layout import AZ15, FOOT, STOP_CAM, Spec
+from extlaser.layout import AZ15, FOOT, METER, STOP_CAM, Spec
 from extlaser.parts import Part, all_parts
 
 
@@ -237,6 +237,76 @@ def test_interlock_key_withdraws_through_the_slot(machine):
                 assert max(abs(root_z), abs(tip[1])) < a["slot_height"] / 2
                 assert tip[0] < depth
     assert tip[0] < 0
+
+
+def test_meter_fits_the_static_fascia_and_its_trim(machine):
+    parts, assembly = machine
+    L = assembly.L
+    mount = L.meter()
+    frame = {o.name: o for o in assembly.frame}
+    door = {o.name: o for o in assembly.groups["door"]}["door_panel"]
+    fascia, trim, meter = (frame[name] for name in ("front_fascia", "meter_trim", "tube_current_meter"))
+    assert meter.translate == mount["origin"] and meter.rot == "XZ"
+    assert fascia.translate == mount["fascia"] and fascia.rot == "XZ"
+    assert door.translate[0] == L.door_x0 == fascia.translate[0] + L.fascia_w + L.door_gap
+    assert parts[door.part].bbox[1][0] == L.door_w
+    mx, my, mz = meter.translate
+    tw, th, tt = METER["trim"]
+    assert trim.translate == (mx - tw / 2, my + tt, mz - th / 2) and trim.rot == "XZ"
+
+    [cut] = [c["params"] for c in parts[fascia.part].script["commands"] if c["command"] == "sketch.rectangle.two_point"]
+    assert (*cut["p0"], *cut["p1"]) == mount["cutout"]
+    assert tuple(b - a for a, b in zip(cut["p0"], cut["p1"], strict=True)) == METER["cutout"]
+    w, h, depth = METER["bezel"]
+    cw, ch, rear = METER["case"]
+    ow, oh = METER["trim_opening"]
+    assert cw < ow < w < METER["cutout"][0] < tw
+    assert ch < oh < h < METER["cutout"][1] < th
+    assert w == 64 and h == 56.5 and depth + rear == 65
+    assert METER["terminal_pitch"] == 51
+    lo, hi = _world(meter, parts[meter.part])
+    assert hi[0] < L.door_x0  # X is invariant for the whole door sweep.
+    assert not [p for p in overlaps([("tube_current_meter", lo, hi), *frame_boxes(L, with_moving=True)])
+                if "tube_current_meter" in p[:2]]
+
+
+def test_meter_clamps_and_fascia_lips_fastening_matches_the_panels(machine):
+    parts, assembly = machine
+    L = assembly.L
+    mount = L.meter()
+    frame = {o.name: o for o in assembly.frame}
+    clamp_hx, clamp_hz, clamp_d = METER["clamp_hole"]
+    assert _circles(parts["meter_clamp"]) == [(clamp_hx, clamp_hz, clamp_d)]
+    assert METER["stud_length"] > L.panel_t + METER["trim"][2] + METER["clamp"][2] + METER["nut_t"]
+    for i, (x, y, z) in enumerate(mount["studs"], 1):
+        clamp, nut = (frame[f"meter_{name}_{i}"] for name in ("clamp", "nut"))
+        assert clamp.translate == (x + clamp_hx, y, z - clamp_hz) and clamp.rot == "XZm"
+        assert nut.translate == (x, y + METER["clamp"][2], z) and nut.rot == "XZm"
+        assert y == mount["fascia"][1]  # the clamps pull the bezel into the trim
+        assert z - clamp_hz < mount["centre"][1] - METER["cutout"][1] / 2
+    fascia_x, fascia_y, _ = mount["fascia"]
+    fascia_holes = _circles(parts["front_fascia"])
+    mx, mz = mount["centre"]
+    clamp_width, clamp_height, _ = METER["clamp"]
+    for dx, dz in METER["trim_screws"]:
+        assert (mx + dx, mz + dz, 3.4) in fascia_holes
+        assert (METER["trim"][0] / 2 + dx, METER["trim"][1] / 2 + dz, 3.4) in _circles(parts["meter_trim"])
+        sx, sz = fascia_x + mx + dx, mz + dz
+        assert sx + 3.5 < mount["lips"][0][0]
+        assert abs(dz) - 3.5 > METER["cutout"][1] / 2
+        for x, _, z in mount["studs"]:
+            assert sx + 3.5 < x - clamp_width / 2 or sx - 3.5 > x + clamp_width / 2 or (
+                sz + 3.5 < z - clamp_hz or sz - 3.5 > z - clamp_hz + clamp_height
+            )
+    for i, (x, y, z, height) in enumerate(mount["lips"], 1):
+        lip = frame[f"fascia_lip_{i}"]
+        assert lip.translate == (x, y, z + height)
+        lo, hi = _world(lip, parts[lip.part])
+        assert 0 < lo[1] - fascia_y <= 0.6
+        assert L.door_x0 < hi[0] < L.door_x0 + L.window()["pane"][0]
+        assert lo[0] < fascia_x + L.fascia_w
+        assert all((x + lx - fascia_x, z + height - lz, d) in fascia_holes for lx, lz, d in _circles(parts[lip.part]))
+    assert next(qty for pn, _desc, qty, _note in assembly.virtuals() if pn == "HWR-AMM-LEAD") == "2"
 
 
 def test_drive_pulleys_align_with_the_belts_and_their_clamps(machine):
