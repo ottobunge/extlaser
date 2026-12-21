@@ -4,6 +4,10 @@ A parametric CO2 laser cutter, generated as a [SolidCraft](https://github.com/ta
 
 You give it three travels and a tube class. It derives every other dimension, models every part, places all of them, drives the axes through their travel to prove that nothing collides and nothing is left hanging, and writes the assembly, the parts and the paperwork.
 
+![The default machine, 400 x 300 x 50 mm with a 50 W tube: lid off and door down](docs/renders/open.png)
+
+*Lid off and door down, the 400 x 300 x 50 mm machine with a 50 W tube: the bed on its tray, the gantry over it, the tube along the rear wall.  More views at the end of this page.*
+
 ```
 nix develop
 task build            # build/lc400x300x50-50w/
@@ -27,14 +31,16 @@ Three machines are in [`machines/`](machines): the default 400 x 300 x 50 mm wit
 
 ```
 build/lc400x300x50-50w/
-  step/      the assembly, every part, and the gantry, head, lens carriage and door as subassemblies
-  stl/       the printed parts
-  dxf/       the plywood panels, each with its holes and notches
-  renders/   pictures of the machine closed, open and cut away, and a GLB to view it in
-  reports/   bom.md and bom.csv (what to cut, print and buy), cut-list.md (bars and sheets),
-             verification.json (every check's result), summary.json (the machine's numbers)
-  scripts/   the SolidCraft command scripts the files were built from
-  designs/   the SolidCraft designs
+  step/       the assembly (lc400x300x50-50w.step), every part, and the four moving groups:
+              sub_gantry, sub_head, sub_lens, sub_door
+  stl/        the printed parts
+  dxf/        the plywood panels, each with its holes and notches
+  renders/    pictures of the machine closed, open and cut away, and a GLB to view it in
+  reports/    bom.md (what to cut, print and buy), cut-list.md (bars and sheets),
+              verification.json (every check's result), summary.json (the machine's numbers)
+  bom.csv     the same bill of materials, for a spreadsheet
+  scripts/    the SolidCraft command scripts the files were built from
+  designs/    the SolidCraft designs
 ```
 
 `task show` (or `python -m extlaser show --spec machines/default.json`) prints a machine's numbers without building it.
@@ -59,9 +65,12 @@ build/lc400x300x50-50w/
 * each axis moves exactly the travel asked for;
 * nothing touches while each axis is swept through its whole range and the door through 95 degrees;
 * no two parts overlap at the work envelope's corners, with Z up, or with the door half and fully open;
-* every part is connected to the machine: nothing floats within 0.6 mm of a contact.
+* the machine is one connected thing: no part floats free of the rest (parts within 0.6 mm of each other count as touching);
+* every picture holds its whole machine: the camera is worked out from what the kernel measures, and the picture's own pixels are read back to confirm nothing ran off an edge.
 
-The verdict is printed, and the detail is in `reports/verification.json`.
+The verdict is printed, and the detail is in `reports/verification.json`.  For the default machine that file currently reads: 14 poses without interference, four sweeps without contact (X at 41 positions, Y at 31, Z at 11, the door at 20), and 142 bodies in one connected group.
+
+`task test:all` runs the same build on a 150 x 150 x 20 mm machine and checks its ten pictures too.
 
 ## Without Nix
 
@@ -89,6 +98,19 @@ The generator's tests need no CAD at all.
 | `nix/`, `flake.nix` | `solidcraft-cli` from the official AppImage, and the development shell |
 
 To change a bought-in part (a carriage, a tube, a pulley), change its entry in `extlaser/parts.py` or `extlaser/layout.py`: every hole and wall that depends on it moves with it.
+
+## More views
+
+All six are of the default machine, straight from `task build`.  A build writes ten pictures: these, the front, the two gantry and head groups on their own, and the one at the top of this page.
+
+| | |
+| --- | --- |
+| ![Shut](docs/renders/iso.png) | ![Lid off, from above](docs/renders/top_open.png) |
+| Shut. | Lid off, from above: the tube along the rear wall, the two turning mirrors, the gantry, the head and the bed. |
+| ![Cut at beam height, from above](docs/renders/beam_path.png) | ![Cut across the top of the bay](docs/renders/bay.png) |
+| Cut at beam height, from above: tube, mirrors, gantry and head. | Cut across the top of the bay, from above: the controller and the two power supplies under the deck. |
+| ![Front wall and door cut away](docs/renders/cutaway_front.png) | ![Cut through the head, from the right](docs/renders/cutaway_side.png) |
+| Front wall and door cut away: the chamber, and the electronics under the deck. | Cut through the head at rest, seen from the right: base, electronics bay, deck, bed, head, beam, tube. |
 
 ## License
 

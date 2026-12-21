@@ -106,3 +106,23 @@ def test_reports_are_written(built):
     assert (reports / "bom.md").read_text().startswith(f"# Bill of materials: {machine.id}")
     assert (reports / "cut-list.md").read_text().startswith(f"# Cut list: {machine.id}")
     assert (reports / "summary.json").exists() and (reports / "verification.json").exists()
+
+
+@needs_cli
+def test_every_picture_holds_its_whole_subject(built):
+    """Each picture's camera comes from what the kernel measures of its design, and what was drawn is read back from the pixels."""
+    from extlaser import renders
+
+    machine, _ = built
+    shots = renders.render(machine, width=800, height=550)
+    assert [shot["name"] for shot in shots] == ["iso", "front", "top_open", "open", "cutaway_front", "cutaway_side", "beam_path", "bay", "sub_gantry", "sub_head"]
+    for shot in shots:
+        frame = shot["frame"]
+        assert frame["touching"] == [] and frame["ink"] > 0, shot["name"]
+        assert 0.5 <= max(frame["width"], frame["height"]) <= 0.92, shot["name"]  # as full as asked, and no further
+        assert (machine.dir / shot["file"]).stat().st_size > 10_000, shot["name"]
+    assert shots[0]["camera"]["fov"] > 0 and shots[1]["camera"]["fov"] == 0  # the corner pictures in perspective, the flat ones measured from
+    assert "section" not in shots[0] and shots[5]["section"] == "x=20.0"  # the cut that keeps the left of the machine
+    assert shots[7]["section"] == f"z={machine.layout.z_mid:.1f}"  # the bay: cut across the underside of the mid rails, so the deck and all above it are gone
+    assert all(shot["camera"]["fov"] == 0 for shot in shots if shot["name"] in ("front", "top_open", "cutaway_side", "beam_path", "bay"))  # measured pictures
+    assert not list((machine.dir / "designs").glob("display*.design.json"))  # the models made only for pictures are not kept
