@@ -182,10 +182,13 @@ class Layout:
         # ---- the drives, and so the X direction -----------------------------
         # Each belt path wraps two 20T pulleys with vertical shafts. The belt
         # stands on edge, with its straight runs a pitch diameter apart.
-        self.clamp_depth = 10.0  # belt end seated this deep in a clamp
+        self.clamp_depth = 10.0  # X clamp seating depth and Y clamp half-length
+        self.y_clamp_web = 3.0  # solid stop between the two Y belt ends
         self.clamp_end_offset = 0.5  # home-pose end offset from the clamp face in the CAD display
         self.x_clamp_back = 5.0  # back edge of each head clamp, before the rear run
         self.idler_clear = 5.0  # an idler's lower flange above what it stands on
+        self.idler_travel = 6.0  # centre-to-centre length of each tensioning slot
+        self.idler_race_washer = 1.0  # washer thickness where the fastener bears on the inner race
         # X: a motor stands on the beam near its right end and a toothed idler
         # near its left, both on a line 3 mm behind the gantry's centreline, and
         # one belt runs in one plane over the beam's top.  Both its ends are
@@ -199,6 +202,8 @@ class Layout:
         self.run_y = (self.belt_line - self.belt_pitch_r, self.belt_line + self.belt_pitch_r)  # the belt's two runs along the beam
         self.head_half = 23.0  # the head carrier's half width (its carriage plate)
         self.mount_half = 28.0  # the X motor mount's half width, about the motor's line
+        self.x_idler_mount_half = self.mount_half - 2.0  # keeps the west mount on the beam at full tension
+        self.x_idler_mount_holes = (-18.5, 18.5)  # nominal screw centres on the beam's T-slot
         # The beam stops `inset` short of the rail line: the Y block sits on the
         # rail and its bolts go in from above, under the beam.  A station stands
         # 30 from the beam's end, so that its mount is wholly on the beam and
@@ -216,7 +221,7 @@ class Layout:
         self.x_motor = (self.gx0 + station, self.gx1 - station)
         self.y_drive_offset = inset + station  # inboard of the Y rails, under the joint plate extensions
         self.tower_foot_holes = ((-25.0, 0.0), (25.0, 0.0))
-        self.pedestal_foot_holes = ((0.0, -11.0), (0.0, 11.0))
+        self.pedestal_foot_holes = ((-10.5, 0.0), (10.5, 0.0))
         self.door_z0 = 17.0  # the door's bottom edge: above the hinge knuckles
         self.Lx_in = ceil_to(max(X + 2 * K + 100.0, 2 * (self.xL + 75.0 + T)), 5.0)  # clear width inside the walls
         self.Lx_o = self.Lx_in + 40.0
@@ -261,13 +266,13 @@ class Layout:
         self.n_brackets = len(self.brackets)
         self.n_panel_screws = sum(len(holes) for holes in self.panel_fixing_rows().values())
         # Two straight spans plus two half-wraps. The head replaces its width
-        # in the X front run. The seated ends count toward the cut lengths on
-        # both axes, and the Y cut length includes the full two straight spans.
+        # in the X front run. The web replaces its thickness in one Y run.
+        # The seated ends count toward the cut lengths on both axes.
         r_p = self.belt_pitch_r
         self.belt_x_span = self.x_motor[1] - self.x_motor[0]  # on the beam: idler line to motor line
         self.belt_y_span = self.y_m - self.y_fid  # beside the stack: motor line to front idler line
         self.belt_length = round(2 * self.belt_x_span - 2 * self.head_half + 2 * math.pi * r_p, 1)
-        self.belt_length_y = round(2 * self.belt_y_span + 2 * math.pi * r_p, 1)
+        self.belt_length_y = round(2 * self.belt_y_span + 2 * math.pi * r_p - self.y_clamp_web, 1)
 
     # ------------------------------------------------------------------ frame
     def _member(self, name: str, profile: str, length: float, centre: tuple, rot: str, group: str = "frame") -> None:

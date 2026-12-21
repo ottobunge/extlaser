@@ -133,7 +133,7 @@ class Assembly:
             A(None, "gt2_pulley_20t", f"pulley_{side}", (L.x_motor[i], ym, L.z_belt_y))
             A(None, "idler_pedestal", f"pedestal_{side}", (L.x_motor[i], L.y_fid, zd))
             A(None, "gt2_idler_20t", f"idler_{side}", (L.x_motor[i], L.y_fid, L.z_belt_y))
-            A(None, "idler_axle", f"idler_axle_{side}", (L.x_motor[i], L.y_fid, L.z_belt_y + L.pulley_half_height))
+            A(None, "idler_axle", f"idler_axle_{side}", (L.x_motor[i], L.y_fid, L.z_belt_y + L.pulley_half_height + L.idler_race_washer))
             A(None, "belt_y", f"belt_y{side}", (L.x_motor[i], L.y_fid, L.z_belt_y), "Y")
         for side, x in (("l", L.xL), ("r", L.xR)):
             A(None, f"mgn12_rail_{L.Lr_y:g}", f"yrail_{side}", (x, yg, L.z_yrail), "Y")
@@ -150,7 +150,7 @@ class Assembly:
         xl = yg + L.belt_line  # the X pulleys' line, just behind the gantry centreline
         A("gantry", "x_idler_mount", "x_idler_mount", (L.x_motor[0], yg, L.z_gt))  # on the beam's top, near its left end
         A("gantry", "gt2_idler_20t", "x_idler", (L.x_motor[0], xl, L.z_belt_x))
-        A("gantry", "idler_axle", "x_idler_axle", (L.x_motor[0], xl, L.z_xface))
+        A("gantry", "idler_axle_25", "x_idler_axle", (L.x_motor[0], xl, L.z_xface))
         A("gantry", "x_motor_mount", "x_motor_mount", (L.x_motor[1], yg, L.z_gt))  # on the beam's top, near its right end
         A("gantry", "nema17", "x_motor", (L.x_motor[1], xl, L.z_xface))  # shaft down through the mount's plate
         A("gantry", "gt2_pulley_20t", "x_pulley", (L.x_motor[1], xl, L.z_belt_x))
@@ -222,14 +222,16 @@ class Assembly:
             ("HWR-M4-16", "M4 x 16 countersunk screw and M4 nut", str(2 * n_h), "hanger flanges, up into the deck"),
             ("HWR-M4-16-CLAMP", "M4 x 16 socket head screw", "4", "Y belt clamps to joint plates"),
             (f"HWR-M4-{pedestal_screw_length}-PED", f"M4 x {pedestal_screw_length} socket head screw and M4 nut", "4", "Y idler pedestals through the deck"),
+            ("HWR-M4-W8", "M4 washer, 8 mm outside diameter", "6", "Y pedestal and X idler mount slots"),
             ("HWR-TNUT-M3", "M3 T-nut for 2020", str(rails), "rail mounting"),
             ("HWR-M3-6", "M3 x 6 socket head screw", str(rails), "rail mounting"),
             ("HWR-M3-8", "M3 x 8 socket head screw", "28", "carriage blocks (12), motors (16)"),
             ("HWR-M3-16", "M3 x 16 socket head screw and M3 nut", "4", "X belt clamp feet to the head"),
-            ("HWR-M3-20", "M3 x 20 socket head screw", "2", "Y belt clamp screws"),
+            ("HWR-M3-6-SET", "M3 x 6 flat-point set screw", "4", "two belt grip screws per Y clamp"),
             ("HWR-M3-10", "M3 x 10 set screw", "2", "X belt clamp screws"),
             ("HWR-M5-SPACER", f"M5 idler bearing spacer, {L.idler_clear:g} mm, and M5 threaded insert", "2", "Y idler pedestals"),
             ("HWR-M5-SPACER-X", "M5 idler bearing spacer, 2 mm, and thin M5 nut", "1", "X idler clearance below its mount"),
+            ("HWR-M5-RACE-W", f"M5 inner-race washer, {L.idler_race_washer:g} mm", "3", "under the Y axle heads and above the X axle nut; size OD to the bearing inner race"),
             (f"HWR-M4-{win['screw_length']:g}-WIN", f"M4 x {win['screw_length']:g} button head screw and M4 nut", str(len(win["screws"])), "door window: through the door, the pane and its strips"),
             ("HWR-M4-12-MNT", "M4 x 12 socket head screw and M4 nut", "8", "mirror mounts M1, M2 (2 each) and M3 (4)"),
             ("HWR-FEET", "Rubber feet with M8 stud", "4", "under the bottom rails"),

@@ -1,6 +1,7 @@
 """A machine built with solidcraft-cli, and what the CAD kernel says about it.  Marked `cad`: minutes, not seconds."""
 import glob
 import json
+import math
 import os
 import shutil
 import struct
@@ -48,8 +49,16 @@ def test_every_part_has_closed_solids_of_the_intended_size(built):
         assert (machine.dir / "stl" / f"{name}.stl").exists() == part.stl, name
         assert (machine.dir / "dxf" / f"{name}.dxf").exists() == part.dxf, name
         assert info["volume_cm3"] > 0
-        assert info["bodies"] == (2 if name == "belt_y" else 1)
+        assert info["bodies"] == 1
         assert all(abs(a - b) < 0.05 for a, b in zip(info["size_mm"], (part.bbox[1][i] - part.bbox[0][i] for i in range(3)), strict=True)), name
+
+
+@needs_cli
+def test_the_y_belt_is_one_band_with_the_web_removed(built):
+    machine, _ = built
+    L = machine.layout
+    length = 2 * L.belt_y_span + 2 * math.pi * L.belt_pitch_r - L.y_clamp_web
+    assert machine.part_info["belt_y"]["volume_cm3"] == pytest.approx(length * L.belt_width * L.belt_t / 1000, abs=0.0051)
 
 
 @needs_cli

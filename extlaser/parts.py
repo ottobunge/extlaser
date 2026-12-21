@@ -52,7 +52,6 @@ class Part:
     dxf: bool = False
     bbox: tuple | None = None  # expected local bounding box, for the tests
     material: str = ""
-    body_count: int = 1
 
     @property
     def file(self) -> str:
@@ -88,16 +87,15 @@ def solid_material(material: str) -> str | None:
     return None
 
 
-def _part(name, title, kind, pn, desc, s, body, colour, stl=False, dxf=False, bbox=None, material="", extra_bodies=()) -> Part:
+def _part(name, title, kind, pn, desc, s, body, colour, stl=False, dxf=False, bbox=None, material="") -> Part:
     """Finish a part's script: its body named after the part, weighed, coloured, and its metadata."""
     s.add("body.rename", body=body, name=name)
-    bodies = [name, *extra_bodies]
     lib = solid_material(material)
     if lib:
-        s.add("material.assign", bodies=bodies, material=lib)
-    s.colour(bodies, colour)
+        s.add("material.assign", bodies=[name], material=lib)
+    s.colour([name], colour)
     s.meta(pn, desc)
-    return Part(name, title, kind, pn, desc, s.as_dict(), stl=stl, dxf=dxf, bbox=bbox, material=material, body_count=len(bodies))
+    return Part(name, title, kind, pn, desc, s.as_dict(), stl=stl, dxf=dxf, bbox=bbox, material=material)
 
 
 # ---------------------------------------------------------------- stock extrusion
@@ -177,15 +175,16 @@ def gt2_20t(L: Layout, name: str, pn: str, desc: str) -> Part:
     return _part(name, desc, "purchased", pn, desc, s, "gear", STEEL, bbox=((-f / 2, -f / 2, -half), (f / 2, f / 2, half)), material="steel")
 
 
-def idler_axle() -> Part:
-    """M5 x 20 idler axle, with the underside of the head at z = 0."""
+def idler_axle(length: int) -> Part:
+    """M5 socket head idler axle, with the underside of the head at z = 0."""
     s = Script("M5 idler axle")
-    s.cyl("shaft", (0, 0, -20), 20, 5)
+    s.cyl("shaft", (0, 0, -length), length, 5)
     s.cyl("head", (0, 0, 0), 5, 8.5)
     s.join("shaft", ["head"])
-    return _part("idler_axle", "M5 idler axle", "purchased", "HWR-M5-20",
-                 "M5 x 20 socket head screw, idler axle", s, "shaft", STEEL,
-                 bbox=((-4.25, -4.25, -20.0), (4.25, 4.25, 5.0)), material="steel")
+    name = "idler_axle" if length == 20 else f"idler_axle_{length}"
+    return _part(name, "M5 idler axle", "purchased", f"HWR-M5-{length}",
+                 f"M5 x {length} socket head screw, idler axle", s, "shaft", STEEL,
+                 bbox=((-4.25, -4.25, -length), (4.25, 4.25, 5.0)), material="steel")
 
 
 def _belt_wrap(s: Script, L: Layout, name: str, x: float, side: int) -> None:
@@ -228,28 +227,25 @@ def timing_belt_x(L: Layout) -> Part:
 def timing_belt_y(L: Layout) -> Part:
     """Y belt from the front idler (local origin) to the rear motor, rigid at home only.
 
-    Installed with local +X toward the rear, the +X world run passes the rear
-    half of the clamp and the -X world run passes its front half. Cutting the
-    opposite run in each half leaves two displayed solids in one BOM item.
+    Local +X points toward the rear after installation. Local +Y maps to the
+    clamp's -X strand, where the 3 mm web separates the ends. The other
+    strand is continuous through the clamp.
     """
     span = L.belt_y_span
     clamp = L.y_g0 + L.clamp_y - L.y_fid
-    cut = L.clamp_depth + L.clamp_end_offset
+    half_web = L.y_clamp_web / 2
     outer = L.belt_pitch_r + L.belt_t / 2
     w = L.belt_width
     s = Script("Y timing belt")
     _belt_wrap(s, L, "idler_end", 0.0, -1)
-    _belt_run(s, L, "idler_w", 0.0, clamp, 1)
-    _belt_run(s, L, "idler_e", 0.0, clamp - cut, -1)
-    s.join("idler_end", ["idler_w", "idler_e"])
     _belt_wrap(s, L, "motor_end", span, 1)
-    _belt_run(s, L, "motor_w", clamp + cut, span, 1)
-    _belt_run(s, L, "motor_e", clamp, span, -1)
-    s.join("motor_end", ["motor_w", "motor_e"])
+    _belt_run(s, L, "clamped_front", 0.0, clamp - half_web, 1)
+    _belt_run(s, L, "clamped_rear", clamp + half_web, span, 1)
+    _belt_run(s, L, "passing", 0.0, span, -1)
+    s.join("passing", ["idler_end", "motor_end", "clamped_front", "clamped_rear"])
     return _part("belt_y", "Y timing belt", "purchased", "PUR-BELT6",
                  f"GT2 open belt 6 mm, Y cut length {L.belt_length_y:g} mm each",
-                 s, "idler_end", BLACK, bbox=((-outer, -outer, -w / 2), (span + outer, outer, w / 2)),
-                 extra_bodies=("motor_end",))
+                 s, "passing", BLACK, bbox=((-outer, -outer, -w / 2), (span + outer, outer, w / 2)))
 
 
 def mgn12_rail(length: float) -> Part:
@@ -425,6 +421,11 @@ def motor_tower(L: Layout) -> Part:
     s = Script("Y motor tower")
     _tower(L, s, z_plate, [(0.0, 0.0, 24.0)], True, "tower")
     s.cut_box("tower", (-10.5, -18.5, belt - 5.5), (21.0, 5.0, z_plate - (belt - 5.5)))  # the front wall from under the belt up to the plate: an open mouth for both runs
+    for x in (-15.5, 15.5):
+        for y in (-15.5, 15.5):
+            _cut_mount_slot(s, "tower", x, y, -1.0, z_plate + 1.0, 6.5, 5.0, along_x=False)
+    for x, y in L.tower_foot_holes:
+        s.cut_cyl("tower", (x, y, z_plate - 1.0), 8.0, 6.0)  # tool access to the deck screws
     return _printed("motor_tower", "Y motor tower", "PRN-YTOWER", "Y motor tower: pedestal for a NEMA17 over its belt pulley", s, "tower", bbox=((-32.0, -25.0, 0.0), (32.0, 25.0, z_plate + 6.0)))
 
 
@@ -513,40 +514,57 @@ def belt_clamp(L: Layout) -> Part:
 def y_belt_clamp(L: Layout) -> Part:
     """Both ends of a Y belt, clamped under a joint plate.  Origin: the station's line, gantry centreline + `Layout.clamp_y`, deck top.
 
-    One printed block, screwed up into the plate's underside.  Each of the
-    belt's two runs has a guide, with one access screw per guide in opposite
-    halves of the block.
+    The -X strand ends enter from opposite faces and seat against the
+    central web. A screw from below grips each end. The +X strand passes
+    freely through one continuous guide.
     The same part serves either side.
     """
     r, plane, top = L.belt_pitch_r, L.z_belt_y - L.z_deck, L.z_yblock - L.z_deck
     s = Script("Y belt clamp")
     depth = L.clamp_depth
+    half_web = L.y_clamp_web / 2
     width = L.belt_width + 0.2
+    thickness = L.belt_t + 0.42
     s.box("block", (-15, -depth, plane - 6.5), (30, 2 * depth, top - plane + 6.5))
-    for x in (-r, r):
-        s.cut_box("block", (x - width / 2, -depth - 1, plane - width / 2),
-                  (width, 2 * depth + 2, width))
-    for x, y in ((-r, 5.0), (r, -5.0)):
-        s.cut_cyl("block", (x, y, plane - 7.5), 4.4, 3.2)  # the clamp screws, from below, up to their channel's floor
+    for y in (-depth - 1, half_web):
+        s.cut_box("block", (-r - thickness / 2, y, plane - width / 2),
+                  (thickness, depth + 1 - half_web, width))
+    s.cut_box("block", (r - width / 2, -depth - 1, plane - width / 2),
+              (width, 2 * depth + 2, width))
+    for y in (-5.0, 5.0):
+        s.cut_cyl("block", (-r, y, plane - 7.5), 4.5, 2.7)  # self-tapped M3 set screws to the channel floor
     for x, y in L.y_clamp_mount_holes:
         s.cut_cyl("block", (x, y, plane - 7.5), top - plane + 7.5, 4.5)  # M4 x 16 into the joint plate
     return _printed("y_belt_clamp", "Y belt clamp", "PRN-YCLAMP", "Y belt clamp: both ends of a Y belt, under the joint plate", s, "block", bbox=((-15.0, -depth, plane - 6.5), (15.0, depth, top)))
 
 
+def _cut_mount_slot(s: Script, target: str, x: float, y: float, z: float, height: float,
+                    diameter: float, travel: float, *, along_x: bool) -> None:
+    """Cut a vertical, round-ended slot allowing the screw centre to travel along X or Y."""
+    dx, dy = (travel / 2, 0.0) if along_x else (0.0, travel / 2)
+    r = diameter / 2
+    lo_x, lo_y = (x - dx, y - r) if along_x else (x - r, y - dy)
+    size = (travel, diameter, height) if along_x else (diameter, travel, height)
+    s.cut_box(target, (lo_x, lo_y, z), size)
+    for sign in (-1, 1):
+        s.cut_cyl(target, (x + sign * dx, y + sign * dy, z), height, diameter)
+
+
 def idler_pedestal(L: Layout) -> Part:
     """A printed post on the deck carrying a Y belt's front idler.  Origin: the idler's line, deck top.
 
-    A 30 x 30 base is screwed down through the deck; the post rises to
+    A 30 x 30 base slides along the belt on two longitudinal mounting slots.
+    M4 screws through the deck lock the setting. The post rises to
     `Layout.idler_clear` under the idler's lower flange and takes the idler's
     axle, an M5 screw from above.  The same part serves either side.
     """
     top = L.z_belt_y - L.z_deck - L.pulley_half_height - L.idler_clear
     s = Script("Y idler pedestal")
     s.box("base", (-15, -15, 0), (30, 30, 6))
-    s.box("post", (-10, -6, 6), (20, 12, top - 6))
+    s.box("post", (-6, -6, 6), (12, 12, top - 6))
     s.join("base", ["post"])
     for x, y in L.pedestal_foot_holes:
-        s.cut_cyl("base", (x, y, -1), 8.0, 4.5)  # M4 down through the deck, nut underneath
+        _cut_mount_slot(s, "base", x, y, -1.0, 8.0, 4.5, L.idler_travel, along_x=False)
     s.cut_cyl("base", (0, 0, top - 12.0), 13.0, 5.2)  # the idler's axle
     return _printed("idler_pedestal", "Y idler pedestal", "PRN-YPED", "Y idler pedestal: a Y belt's front idler on the deck", s, "base", bbox=((-15.0, -15.0, 0.0), (15.0, 15.0, top)))
 
@@ -558,13 +576,12 @@ def _x_station(L: Layout) -> tuple[float, float, float]:
     return under, L.run_y[0] + clearance, L.run_y[1] - clearance
 
 
-def _x_station_boxes(L: Layout, s: Script, under: float) -> None:
+def _x_station_boxes(L: Layout, s: Script, under: float, half: float, opening: float) -> None:
     """The base and cheeks shared by both X stations: a base screwed into the beam's top slot, two cheeks either side of the pulley's disc."""
-    half = L.mount_half
     _, y0, y1 = _x_station(L)
     s.box("base", (-half, -5.0, 0), (2 * half, 15.0, 6))  # on the beam's top, 5 mm short of its front edge
-    s.box("cheek_w", (-half, y0, 6), (half - 11.0, y1 - y0, under - 6))
-    s.box("cheek_e", (11.0, y0, 6), (half - 11.0, y1 - y0, under - 6))
+    s.box("cheek_w", (-half, y0, 6), (half - opening, y1 - y0, under - 6))
+    s.box("cheek_e", (opening, y0, 6), (half - opening, y1 - y0, under - 6))
 
 
 def x_motor_mount(L: Layout) -> Part:
@@ -578,7 +595,7 @@ def x_motor_mount(L: Layout) -> Part:
     under = _x_station(L)[0]
     line = L.belt_line
     s = Script("X motor mount")
-    _x_station_boxes(L, s, under)
+    _x_station_boxes(L, s, under, L.mount_half, L.pulley_flange_d / 2 + 2.0)
     s.box("plate", (-25.0, line - 25.0, under), (50.0, 50.0, L.motor_plate_t))
     s.join("base", ["cheek_w", "cheek_e", "plate"])
     for x in (-20.0, 20.0):
@@ -595,20 +612,22 @@ def x_motor_mount(L: Layout) -> Part:
 def x_idler_mount(L: Layout) -> Part:
     """The X belt's idler mount on the gantry beam's top at the west station.  Origin: the idler's line, gantry centreline, beam top.
 
-    The same base and cheeks, under a short plate that carries the idler's
-    axle, an M5 screw from above.  The plate stops 1 mm behind M2's bracket,
-    which stands on the beam's front face beside it.
+    The base slides along the beam's top slot to set belt tension. Two
+    elongated access holes reach the screws and washers below the plate.
+    The plate carries the axle and stops 1 mm behind M2's bracket.
     """
     under = _x_station(L)[0]
+    half = L.x_idler_mount_half
     s = Script("X idler mount")
-    _x_station_boxes(L, s, under)
-    s.box("plate", (-25.0, -9.0, under), (50.0, 19.0, L.motor_plate_t))
+    _x_station_boxes(L, s, under, half, L.pulley_flange_d / 2 + 2.0)
+    s.box("plate", (-half, -9.0, under), (2 * half, 19.0, L.motor_plate_t))
     s.join("base", ["cheek_w", "cheek_e", "plate"])
-    for x in (-20.0, 20.0):
-        s.cut_cyl("base", (x, 0.0, -1), 8.0, 4.5)  # M4 into T-nuts in the beam's top slot
-        s.cut_cyl("base", (x, 0.0, 6.0), under + L.motor_plate_t, 7.5)
+    for x in L.x_idler_mount_holes:
+        _cut_mount_slot(s, "base", x, 0.0, -1.0, 7.0, 4.5, L.idler_travel, along_x=True)
+        _cut_mount_slot(s, "base", x, 0.0, 6.0, under + L.motor_plate_t, 8.5, L.idler_travel, along_x=True)
     s.cut_cyl("base", (0.0, L.belt_line, under - 1.0), 8.0, 5.2)  # the idler's axle
-    return _printed("x_idler_mount", "X idler mount", "PRN-XIDLER", "X idler mount: the X belt's toothed idler on the gantry beam", s, "base", bbox=((-L.mount_half, -9.0, 0.0), (L.mount_half, 10.0, under + L.motor_plate_t)))
+    s.cut_cyl("base", (0.0, L.belt_line, 2.0), 5.0, 5.8)  # clearance for the longer axle tip
+    return _printed("x_idler_mount", "X idler mount", "PRN-XIDLER", "X idler mount: the X belt's toothed idler on the gantry beam", s, "base", bbox=((-half, -9.0, 0.0), (half, 10.0, under + L.motor_plate_t)))
 
 
 def head_carrier(L: Layout) -> Part:
@@ -988,7 +1007,7 @@ def all_parts(L: Layout) -> dict[str, Part]:
         corner_bracket(), nema17(),
         gt2_20t(L, "gt2_pulley_20t", "PUR-PUL20", "GT2 pulley 20T, 5 mm bore"),
         gt2_20t(L, "gt2_idler_20t", "PUR-IDL20", "GT2 toothed idler 20T, 5 mm bore"),
-        timing_belt_x(L), timing_belt_y(L), idler_axle(),
+        timing_belt_x(L), timing_belt_y(L), idler_axle(20), idler_axle(25),
         mgn12_rail(L.Lr_y), mgn12_rail(L.Lr_x), mgn12h_block(),
         laser_tube(L), co2_mirror(), lens_tube(), air_nozzle(), t8_screw(L), t8_nut(), rod_8(L), coupler(), dowel_pin(),
         controller(), psu_laser(L), psu_24v(), honeycomb(L),

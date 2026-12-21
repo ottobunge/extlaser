@@ -56,38 +56,50 @@ west end and a NEMA17 with a GT2 pulley at the east end both ride the gantry.
 Their axes are 30 mm from the beam ends and 3 mm behind its centreline, so
 the pitch lines of the straight runs are 3.1 mm forward and 9.1 mm rearward.
 One clamp on each side of the head holds a belt end in the front run. The
-rear run passes behind both clamps. The motor's shaft extends down through
-its mount to the pulley.
+rear run passes behind both clamps. As the motor circulates the belt, the
+two ends travel together with the head. The motor's shaft extends down
+through its mount to the pulley.
 
 Each Y side has a belt around its rear motor pulley and front idler. The
 motor tower and idler pedestal stand on the deck, on the same line 45 mm
-inboard of the Y rail. The motor is 115 mm behind the bed's rear edge, and
-its slotted tower plate allows it to slide for tensioning. The idler is
-60 mm ahead of the gantry centreline at the front of travel. Both Y belt
-ends are represented in the joint plate clamp 15 mm behind the gantry
-centreline, one in each run, with a 10 mm seating depth. A conventional
-two-pulley belt moves its opposite strands in opposite directions. A single
-rigid clamp gripping both strands needs a revised attachment before the
-physical Y drive can operate.
+inboard of the Y rail. The motor is 115 mm behind the bed's rear edge.
+The idler is 60 mm ahead of the gantry centreline at the front of travel.
+The clamp under each moving joint plate sits 15 mm behind the gantry
+centreline. Both ends occupy the strand at local X = −6.1 mm. The idler
+end enters from the front and the motor end from the rear. Each seats
+8.5 mm into its blind channel against a 3 mm web and is held by a set
+screw from below. The strand at local X = +6.1 mm travels freely through
+the other guide. When the motor turns, both gripped ends move in the same
+direction and pull the joint plate with them.
 
 The Y rails sit 116 mm out from the bed edges. The 2040 beam stops 15 mm
 short of each rail, leaving room above the Y carriage bolts. The X drive
 mounts sit wholly on the beam, and the nearest head clamp clears its mount
-by at least 10 mm throughout travel. Each motor tower base is 3 mm clear of
-its end stack in X.
+by at least 9 mm throughout travel and adjustment. Each motor tower base
+is 3 mm clear of its end stack in X.
 
-The BOM lists one **1,076.3 mm** X belt and two **888.3 mm** Y belts for the
+The BOM lists one **1,076.3 mm** X belt and two **885.3 mm** Y belts for the
 default machine. Each open GT2 belt is 6 mm wide and 1.38 mm thick. The cut
 length follows the pitch line around two half-wraps at a 6.1 mm radius
-and along two straight spans. On X the head replaces 46 mm of the front
-span. On Y the cut length includes both full spans. Both lengths include
-the seated ends and are independent of pose.
+and along two straight spans at the nominal idler settings. On X the head
+replaces 46 mm of the front span. On Y the web replaces 3 mm of one span.
+Both lengths include the seated ends and are independent of axis pose.
 
-The belt solids approximate the home pose. The two Y cutouts at each
-clamp leave two displayed solids under a single belt occurrence and BOM
-line per cut length. CAD verification runs with the three belt occurrences
-omitted and lists them in `reports/summary.json` and
-`reports/verification.json`.
+Each idler has 6 mm of longitudinal adjustment. The X mount slides along
+the beam's existing top T-slot. Each Y pedestal slides on two slots over
+fixed round deck holes. Fit the Y motors to their towers from underneath
+before bolting the towers to the deck. Route the open Y belt through the
+free guide and around the two pulleys before seating and securing its ends.
+On X, leave the rear strand slack enough to move it aside while tightening
+the head clamp screws. Move each idler away from its motor to take up slack,
+then tighten its two mounting screws. Fit the axle spacers and washers
+against the bearing inner races so tightening the axles leaves the idlers
+free to spin. Match the pedestal's 5.2 mm insert bore to the selected M5
+insert's installation diameter.
+
+Each belt is one rigid solid at the home pose. Travel and support
+verification omit the three belt occurrences, as recorded in
+`reports/summary.json` and `reports/verification.json`.
 
 ## The optics
 
@@ -209,7 +221,7 @@ Without the CAD kernel, on six sizes from 150 x 150 x 20 to 1000 x 1000 x 80:
 
 With `solidcraft-cli`:
 
-* each part has the expected number of closed solids and the intended dimensions;
+* each part is one closed solid of the intended dimensions;
 * the assembly's bill of materials equals the generator's own placements;
 * each axis is driven to each end and moves exactly the travel asked for;
 * each axis is swept through its whole range in 5 or 10 mm steps and the
@@ -219,7 +231,7 @@ With `solidcraft-cli`:
 * the checked bodies form one connected group;
 * the STLs of the printed parts enclose the same volume as their solids.
 
-The default build has 63 distinct parts in 158 placements. Its rigid-body
+The default build has 64 distinct parts in 158 placements. Its rigid-body
 verification covers 155 bodies, 14 poses and four sweeps.
 
 A build prints the verdict and exits with status 1 if any check fails;

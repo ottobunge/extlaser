@@ -71,7 +71,7 @@ def test_y_rails_carry_the_blocks_over_the_whole_travel(layout):
 def test_x_belt_and_stations_fit_on_the_beam(layout):
     west, east = layout.x_motor
     assert (west - layout.gx0, layout.gx1 - east) == pytest.approx((30.0, 30.0))
-    assert west - layout.mount_half > layout.gx0
+    assert west - layout.x_idler_mount_half - layout.idler_travel / 2 > layout.gx0
     assert east + layout.mount_half < layout.gx1
     assert layout.z_belt_x - layout.z_deck == pytest.approx(114.0)
     assert layout.z_belt_x - layout.belt_width / 2 > layout.z_gt
@@ -87,7 +87,7 @@ def test_head_clears_the_stations_at_the_ends_of_x(layout):
     west, east = layout.x_motor
     clamp_west = -layout.X / 2 - layout.head_half - layout.clamp_depth
     clamp_east = layout.X / 2 + layout.head_half + layout.clamp_depth
-    assert clamp_west - (west + layout.mount_half) >= 10.0 - 1e-9
+    assert clamp_west - (west + layout.x_idler_mount_half + layout.idler_travel / 2) >= 9.0 - 1e-9
     assert (east - layout.mount_half) - clamp_east >= 10.0 - 1e-9
     assert layout.gx0 - (layout.xL + 13.5) >= 1.0  # the Y block's bolts go in from above
     assert (layout.xR - 13.5) - layout.gx1 >= 1.0
@@ -104,6 +104,7 @@ def test_y_belts_run_beside_the_end_stacks(layout):
     assert plate_under - (layout.z_belt_y + layout.pulley_half_height) == pytest.approx(2.0)
     assert layout.y_m - 25.0 - (layout.y_g0 + layout.Y / 2 + 25.0) == pytest.approx(15.0)
     assert layout.y_g0 - layout.Y / 2 - 25.0 - (layout.y_fid + 15.0) == pytest.approx(20.0)
+    assert layout.y_g0 - layout.Y / 2 - 25.0 - (layout.y_fid + 15.0 + layout.idler_travel / 2) >= 17.0 - 1e-9
 
 
 def test_belt_cut_lengths_follow_the_pitch_path_at_every_pose(layout):
@@ -111,6 +112,7 @@ def test_belt_cut_lengths_follow_the_pitch_path_at_every_pose(layout):
     idler, motor = layout.y_fid, layout.y_m
     half_wrap = math.pi * layout.belt_pitch_r
     depth = layout.clamp_depth
+    seated_y = depth - layout.y_clamp_web / 2
     for fraction in (-0.5, -0.25, 0.0, 0.25, 0.5):
         cx = fraction * layout.X
         left_exit = cx - layout.head_half - depth
@@ -120,7 +122,7 @@ def test_belt_cut_lengths_follow_the_pitch_path_at_every_pose(layout):
         cy = layout.y_g0 + fraction * layout.Y + layout.clamp_y
         front_leg = cy - depth - idler
         rear_leg = motor - (cy + depth)
-        y_path = math.fsum((front_leg, rear_leg, depth, depth, motor - idler, half_wrap, half_wrap))
+        y_path = math.fsum((front_leg, rear_leg, seated_y, seated_y, motor - idler, half_wrap, half_wrap))
         assert layout.belt_length_y == round(y_path, 1)
 
 

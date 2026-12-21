@@ -156,8 +156,68 @@ def test_drive_mounting_holes_match_in_the_prints_and_the_deck(machine):
             x, y, _ = occ.translate
             cuts = [c["params"] for c in parts[occ.part].script["commands"] if c["command"] == "solid.cylinder"]
             foot_holes = [c["base"][:2] for c in cuts if c["diameter"] == diameter and c["base"][2] == -1]
+            if item == "pedestal":
+                assert len(foot_holes) == 4  # two end radii per slot
+                foot_holes.sort()
+                foot_holes = [(a[0], (a[1] + b[1]) / 2) for a, b in zip(foot_holes[::2], foot_holes[1::2], strict=True)]
             assert len(foot_holes) == 2
             assert {(round(x + dx - ox, 4), round(y + dy - oy, 4), diameter) for dx, dy in foot_holes} <= deck_holes
+
+
+def test_y_clamp_channels_and_belt_gap_share_a_strand(machine):
+    parts, assembly = machine
+    L = assembly.L
+    r, depth, half_web = L.belt_pitch_r, L.clamp_depth, L.y_clamp_web / 2
+    assert half_web == pytest.approx(1.5)
+    width = L.belt_width + 0.2
+    commands = parts["y_belt_clamp"].script["commands"]
+    channels = [c["params"] for c in commands if c["command"] == "solid.box" and c["params"]["body_name"].startswith("cut")]
+    assert len(channels) == 3
+    spans = {}
+    for channel in channels:
+        x, y, z = channel["corner"]
+        assert channel["height"] == pytest.approx(width)
+        assert z + width / 2 == pytest.approx(L.z_belt_y - L.z_deck)
+        side = -1 if x < 0 else 1
+        assert x + channel["length"] / 2 == pytest.approx(side * r)
+        spans.setdefault(side, []).append((max(-depth, y), min(depth, y + channel["width"])))
+    assert sorted(spans[-1]) == [(-depth, -half_web), (half_web, depth)]
+    assert spans[1] == [(-depth, depth)]
+    screws = [c["params"]["base"][:2] for c in commands
+              if c["command"] == "solid.cylinder" and c["params"]["diameter"] == 2.7]
+    assert screws == [[-r, -5.0], [-r, 5.0]]
+
+    clamp = L.y_g0 + L.clamp_y - L.y_fid
+    expected = {"clamped_front": (0.0, clamp - half_web, r),
+                "clamped_rear": (clamp + half_web, L.belt_y_span, r),
+                "passing": (0.0, L.belt_y_span, -r)}
+    for c in parts["belt_y"].script["commands"]:
+        p = c["params"]
+        if c["command"] == "solid.box" and p["body_name"] in expected:
+            x, y, _ = p["corner"]
+            assert (x, x + p["length"], y + p["width"] / 2) == pytest.approx(expected.pop(p["body_name"]))
+    assert not expected
+
+
+def test_idler_mounts_have_longitudinal_slots(machine):
+    parts, assembly = machine
+    L = assembly.L
+    travel = L.idler_travel
+    assert travel >= 6.0
+    for name, axis, centres in (
+        ("idler_pedestal", 1, L.pedestal_foot_holes),
+        ("x_idler_mount", 0, [(x, 0.0) for x in L.x_idler_mount_holes]),
+    ):
+        commands = parts[name].script["commands"]
+        ends = {tuple(c["params"]["base"][:2]) for c in commands
+                if c["command"] == "solid.cylinder" and c["params"]["diameter"] == 4.5 and c["params"]["base"][2] == -1}
+        assert ends == {
+            tuple(value + direction * travel / 2 if coord == axis else value for coord, value in enumerate(centre))
+            for centre in centres for direction in (-1, 1)
+        }
+        slots = [c["params"] for c in commands if c["command"] == "solid.box" and c["params"]["corner"][2] == -1]
+        assert len(slots) == 2
+        assert all((slot["length"], slot["width"]) == ((travel, 4.5) if axis == 0 else (4.5, travel)) for slot in slots)
 
 
 def test_the_window_is_a_pane_on_the_inside_of_the_door_clamped_by_four_strips(layout):

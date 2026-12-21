@@ -79,23 +79,23 @@ class Machine:
         design = self.design(part.name)
         cad.run_script(script, label=part.name, outs=outs, save=design)
         bodies = cad.eval_design(design)["bodies"]
-        if len(bodies) != part.body_count:
-            raise RuntimeError(f"{part.name}: modelled as {len(bodies)} bodies, expected {part.body_count}")
-        lo = [min(body["bbox"]["min"][i] for body in bodies) for i in range(3)]
-        hi = [max(body["bbox"]["max"][i] for body in bodies) for i in range(3)]
+        if len(bodies) != 1:
+            raise RuntimeError(f"{part.name}: modelled as {len(bodies)} bodies, expected one solid")
+        body = bodies[0]
+        lo, hi = body["bbox"]["min"], body["bbox"]["max"]
         size = [round(b - a, 3) for a, b in zip(lo, hi, strict=True)]
         if part.bbox:
             drift = max(abs(a - b) for a, b in zip(lo + hi, part.bbox[0] + part.bbox[1], strict=True))
             if drift > BBOX_TOLERANCE:
                 raise RuntimeError(f"{part.name}: bounding box off by {drift:.3f} mm from {part.bbox}")
-        if any(not body.get("closed", True) or body["volume_mm3"] <= 0 for body in bodies):
-            raise RuntimeError(f"{part.name}: expected closed solids with positive volume")
+        if not body.get("closed", True) or body["volume_mm3"] <= 0:
+            raise RuntimeError(f"{part.name}: expected a closed solid with positive volume")
         if part.dxf and not (self.dir / "dxf" / f"{part.name}.dxf").exists():
             raise RuntimeError(f"{part.name}: no DXF was written")
         self.part_info[part.name] = {
             "size_mm": size, "bodies": len(bodies),
-            "volume_cm3": round(sum(body["volume_mm3"] for body in bodies) / 1000, 2),
-            "mass_g": round(sum(body.get("mass_g", 0.0) for body in bodies), 1),
+            "volume_cm3": round(body["volume_mm3"] / 1000, 2),
+            "mass_g": round(body.get("mass_g", 0.0), 1),
         }
 
     def build_parts(self, jobs: int = 4) -> None:

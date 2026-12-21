@@ -14,7 +14,7 @@ task build            # build/lc400x300x50-50w/
 task build -- --x 600 --y 400 --z 80 --power 80
 ```
 
-**CAD prototype.** The current Y belt attachment needs revision before fabrication. See the [drive geometry](docs/design.md#the-x-and-y-drives) and [the bought-in parts it assumes](docs/design.md#the-bought-in-parts-it-assumes).
+**CAD prototype.** The drive uses one cut-length belt for X and one on each side for Y. Slotted idler mounts set tension on all three belts. [Drive geometry and assembly notes](docs/design.md#the-x-and-y-drives)
 
 ## Inputs
 
@@ -49,11 +49,11 @@ build/lc400x300x50-50w/
 ## How the machine is arranged
 
 * **Frame**: 2020 and 2040 aluminium extrusion with inside corner brackets, the way Voron printers are built, so every panel is a flat plywood sheet with holes on the slot lines and no folds. The front wall is the door, on a lift-off hinge, with a window over the bed: a 3 mm acrylic pane held on the door's inside by plywood strips.
-* **Motion**. One GT2 belt rides the gantry for X, with both ends clamped to the head in its front run. Each Y belt runs beside its rail between a rear motor tower and a front idler pedestal on the deck. Both ends are represented in a clamp under the moving joint plate. The default cut lengths are 1,076.3 mm for X and 888.3 mm for each Y belt. Focus (Z) uses a NEMA17, a T8 lead screw and a guide rod.
+* **Motion**. The X belt's front strand grips the head. On each Y belt, both ends of the same strand seat against a 3 mm web in the clamp under the moving joint plate. The other strand runs freely through the block. The default cut lengths are 1,076.3 mm for X and 885.3 mm for each Y belt. Focus (Z) uses a NEMA17, a T8 lead screw and a guide rod.
 * **Optics**: the tube along the rear wall on printed cradles, three 20 mm silicon mirrors on printed mounts (fixed, on the gantry, on the head), a lens tube and an air nozzle.
 * **Electronics**. A BIGTREETECH Octopus (CB1), a 24 V PSU and the laser PSU sit in a bay under the deck.
 
-The default assembly places 63 distinct parts in 158 occurrences, including the three belts and their idler axle screws. The BOM also lists hardware and equipment such as T-nuts, wiring and the chiller. [Design notes](docs/design.md)
+The default assembly places 64 distinct parts in 158 occurrences, including the three belts and their idler axle screws. The BOM also lists hardware and equipment such as T-nuts, wiring and the chiller. [Design notes](docs/design.md)
 
 ## How it is checked
 
@@ -61,7 +61,7 @@ The default assembly places 63 distinct parts in 158 occurrences, including the 
 
 `task test:all` (or `task build`, which verifies by default) also builds with `solidcraft-cli` and fails the build unless:
 
-* every part has the expected number of closed solids and the intended dimensions;
+* every part is one closed solid of the intended size;
 * the assembly's bill of materials equals the generator's own placements;
 * each axis moves exactly the travel asked for;
 * nothing touches while each axis is swept through its whole range and the door through 95 degrees;
