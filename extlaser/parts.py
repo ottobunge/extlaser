@@ -367,7 +367,7 @@ def mirror_mount_v() -> Part:
     s.join("mount", ["sail"])
     for x in (-15.0, 15.0):
         s.cut_cyl("mount", (x, 0, -1), 8.0, 4.2)
-    return _printed("mirror_mount_v", "Mirror mount, vertical beam", "PRN-MNT-V", "Mirror mount, vertical beam (M1 on its tower, M2 on the beam)", s, "mount")
+    return _printed("mirror_mount_v", "Mirror mount, vertical beam", "PRN-MNT-V", "Mirror mount, vertical beam (M1 on its tower, M2 on the beam)", s, "mount", bbox=((-19.0, -19.0, 0.0), (19.0, 19.0, 34.0)))
 
 
 def mirror_mount_45() -> Part:
@@ -382,7 +382,7 @@ def mirror_mount_45() -> Part:
     for x in (-14.0, 14.0):
         for y in (-17.0, 17.0):
             s.cut_cyl("mount", (x, y, -1), 7.0, 4.2)
-    return _printed("mirror_mount_45", "Mirror mount, turning mirror", "PRN-MNT-45", "Mirror mount, turning mirror (M3, on the head)", s, "mount")
+    return _printed("mirror_mount_45", "Mirror mount, turning mirror", "PRN-MNT-45", "Mirror mount, turning mirror (M3, on the head)", s, "mount", bbox=((-20.0, -22.0, 0.0), (20.0, 22.0, 36.5262)))
 
 
 def xy_joint_plate() -> Part:
