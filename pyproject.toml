@@ -1,0 +1,42 @@
+[project]
+name = "extlaser"
+version = "0.1.0"
+description = "A parametric CO2 laser cutter as a SolidCraft assembly: give it the travels, get the assembly and every part"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "ottobunge" }]
+keywords = ["laser-cutter", "co2-laser", "cad", "solidcraft", "parametric", "2020-extrusion", "klipper"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Topic :: Scientific/Engineering :: Computer Aided Design (CAD)",
+  "Topic :: Manufacturing",
+]
+# Standard library only: the CAD work goes through solidcraft-cli (see flake.nix).
+dependencies = []
+
+[project.scripts]
+extlaser = "extlaser.__main__:main"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["extlaser"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The `cad` tests are left out by default: `task test:all` or `pytest -m cad` runs them.
+addopts = "-m 'not cad'"
+markers = [
+  "cad: builds a machine with solidcraft-cli and checks it (minutes, not seconds)",
+]
+
+[tool.ruff]
+# Long lines are the style here: tables of parts and placements read better unbroken.
+line-length = 160
+extend-exclude = ["examples", "build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RUF"]
+ignore = ["E501"]

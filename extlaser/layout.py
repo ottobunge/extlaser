@@ -1,0 +1,490 @@
+"""Parametric layout of the cutter.  Pure numbers, no CAD calls.
+
+Units are mm.  World frame: X runs left (-) to right (+), Y front (-) to rear (+),
+Z up.  The origin is the centre of the bed in X/Y, and the underside of the frame
+in Z (the machine stands on feet below it).
+
+The layout is the single source of truth: the parts, the assembly and the
+verification all read the same numbers from a `Layout`.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import asdict, dataclass, replace
+
+# Sealed CO2 tube: (glass envelope length, diameter) typical of each power class.
+TUBE_DEFAULTS: dict[int, tuple[float, float]] = {
+    40: (700.0, 50.0),
+    50: (800.0, 50.0),
+    60: (1000.0, 55.0),
+    80: (1100.0, 60.0),
+    100: (1250.0, 80.0),
+    130: (1450.0, 80.0),
+    150: (1650.0, 80.0),
+}
+# Laser PSU envelope (length, width, height) for each class.
+PSU_ENVELOPES: dict[int, tuple[float, float, float]] = {
+    40: (190.0, 130.0, 55.0),
+    50: (206.0, 135.0, 55.0),
+    60: (240.0, 150.0, 60.0),
+    80: (255.0, 165.0, 65.0),
+    100: (285.0, 165.0, 70.0),
+    130: (305.0, 200.0, 75.0),
+    150: (305.0, 200.0, 75.0),
+}
+
+FOCAL = 50.8  # focus lens focal length
+LIMITS = {"x_travel": (100.0, 1500.0), "y_travel": (100.0, 1500.0), "z_travel": (10.0, 80.0), "panel_t": (3.0, 12.0)}
+
+
+def ceil_to(value: float, step: float) -> float:
+    """Round up to a multiple of `step` (a hair under a multiple counts as that multiple)."""
+    return math.ceil(value / step - 1e-7) * step
+
+
+def fill(a: float, b: float, pitch: float) -> list[float]:
+    """Evenly spaced positions strictly between a and b, none further than `pitch` apart."""
+    if b <= a:
+        return []
+    n = max(0, math.ceil((b - a) / pitch - 1e-9) - 1)
+    return [round(a + (b - a) * (i + 1) / (n + 1), 3) for i in range(n)]
+
+
+@dataclass
+class Spec:
+    """The inputs: the travels asked for, and the bought-in parts they are built around."""
+
+    x_travel: float
+    y_travel: float
+    z_travel: float
+    tube_power: int = 50
+    tube_length: float | None = None  # glass envelope length; the class default when None
+    tube_diameter: float | None = None
+    panel_t: float = 6.0
+
+    def resolved(self) -> Spec:
+        """The same spec with the tube's defaults filled in and the travels checked."""
+        errors = []
+        for name, (lo, hi) in LIMITS.items():
+            value = getattr(self, name)
+            if not lo <= value <= hi:
+                errors.append(f"{name}={value:g} is outside {lo:g}..{hi:g}")
+        if self.tube_power not in TUBE_DEFAULTS:
+            errors.append(f"tube_power={self.tube_power} is not one of {sorted(TUBE_DEFAULTS)}")
+        if errors:
+            raise ValueError("; ".join(errors))
+        length, diameter = TUBE_DEFAULTS[self.tube_power]
+        return replace(self, tube_length=self.tube_length or length, tube_diameter=self.tube_diameter or diameter)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> Spec:
+        return cls(**{k: float(v) if k != "tube_power" else int(v) for k, v in data.items()})
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Member:
+    """An aluminium extrusion in the frame."""
+
+    name: str
+    profile: str  # "2020" or "2040"
+    length: float
+    centre: tuple[float, float, float]
+    rot: str  # placement key, see dsl.ROT
+    group: str = "frame"  # the design it is placed in: the frame, or a moving group
+
+
+@dataclass(frozen=True)
+class Bracket:
+    """An inside corner bracket (20x20 cast type) in the concave corner `corner`.
+
+    The two leaves lie against the planes perpendicular to `v` and `u` and extend
+    along u and v; the bracket's 20 mm width runs along w = u x v from the corner.
+    """
+
+    name: str
+    corner: tuple[float, float, float]
+    u: tuple[float, float, float]
+    v: tuple[float, float, float]
+
+    @property
+    def w(self) -> tuple[float, float, float]:
+        a, b = self.u, self.v
+        return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+    def footprint(self) -> tuple[float, float, float, float]:
+        """The x/y rectangle the bracket covers (for panel notches)."""
+        horiz = [a for a in (self.u, self.v, self.w) if abs(a[2]) < 1e-9]
+        xs, ys = [], []
+        for i in (0, 1):
+            for j in (0, 1):
+                xs.append(self.corner[0] + 20 * (i * horiz[0][0] + j * horiz[1][0]))
+                ys.append(self.corner[1] + 20 * (i * horiz[0][1] + j * horiz[1][1]))
+        return min(xs), min(ys), max(xs), max(ys)
+
+
+class Layout:
+    """Every dimension of one machine, derived from its `Spec`."""
+
+    def __init__(self, spec: Spec) -> None:
+        spec = spec.resolved()
+        X, Y, Z = spec.x_travel, spec.y_travel, spec.z_travel
+        T, D = spec.tube_length, spec.tube_diameter
+        r = D / 2
+        self.spec = spec
+        self.X, self.Y, self.Z, self.T, self.D, self.r = X, Y, Z, T, D, r
+        self.panel_t = spec.panel_t
+
+        # ---- heights -------------------------------------------------------
+        self.z_base = 20.0  # base panel underside: it rests on the bottom rails
+        self.z_mid = 130.0  # underside of the mid rails
+        self.z_deck = self.z_mid + 20.0 + self.panel_t  # deck top = floor of the cutting chamber
+        zd = self.z_deck
+        self.z_yrail = zd + 40.0  # Y rail seat, on top of the end stacks
+        self.z_yblock = zd + 53.0  # Y carriage block top = underside of the joint plates
+        self.z_gb = zd + 59.0  # gantry beam underside
+        self.z_gt = zd + 99.0  # gantry beam top
+        self.z_xrail = zd + 79.0  # X rail centreline
+        self.z_belt_a = zd + 114.0  # belt A: the left station, idlers 10 mm proud of the beam
+        self.z_belt_b = zd + 124.0  # belt B: the right station, idlers 20 mm proud
+        # The bed and the lens.  Z = 0 puts the focal point on the bed's surface,
+        # with the nozzle tip 3 mm above it; Z lifts the lens from there.
+        self.z_bed = zd - 11.0  # top of the honeycomb bed: a shallow well in the deck
+        self.z_bf = self.z_bed - 11.5  # top of the bed frame (10 honeycomb + 1.5 tray)
+        self.z_lens0 = self.z_bed + FOCAL  # lens centre at Z = 0
+        self.mount_h = 18.0  # mirror centre above the mount base underside
+        # Beam height: at Z top the lens carriage (16 + 3 for the nut's flange)
+        # stops 2 mm short of the 25 mm coupler under the 6 mm shelf, on which
+        # the turning mirror's mount stands (6 + 18 to the mirror centre).  A
+        # short Z must not pull the beam down into the belts: it clears their
+        # idlers (deck + 128.5) by 3 mm even under M2's bracket, 24 below it.
+        self.z_beam = max(self.z_lens0 + 19.0 + 2.0 + 25.0 + 1.0 + 6.0 + self.mount_h + Z, zd + 146.0)
+        self.shelf = self.z_beam - 24.0 - zd  # the head's shelf: underside, above the deck
+        self.H_in = ceil_to(max(zd + 194.5, self.z_beam + r + 25.0), 5.0)  # clear height inside the walls
+        self.H = self.H_in + 40.0  # overall: bottom and top rails
+
+        # ---- the gantry's belt stations, and so the X direction ------------
+        # One belt, one height.  At the start of the beam's run a toothed idler in
+        # line with the motor turns the run from the head by a quarter turn onto
+        # the pulley's near tangent; the belt goes half round the pulley and
+        # comes back on its far tangent to a second idler, one pulley diameter
+        # inboard of the first, which turns it onto the run back to the head.
+        # That second idler sits 22 behind the first, far enough for the rear
+        # run leaving it to pass nearly 4 mm clear of the first idler's 18 mm disc.
+        self.belt_pitch_r = 6.1  # 20T GT2 pitch radius
+        self.idler_back = 2 * self.belt_pitch_r  # the second idler, inboard of its motor's line
+        self.idler_y = (3.0, 25.0)  # idler centres off the gantry centreline: in line with the motor, and behind it
+        self.run_y = (self.idler_y[0] - self.belt_pitch_r, self.idler_y[1] - self.belt_pitch_r)  # the two runs along the beam, 6 wide
+        self.post_half = 22.0  # the idler post's half width, about its motor's line: its return idler's disc is inside it
+        self.post_y = (-9.0, self.idler_y[1] + 9.0)  # its front face (1 mm shy of the beam's) and its rear face (the rear idler's back edge)
+        self.post_screw = 15.5  # its two screws, either side of its axle holes, in the beam's top slot
+        self.clamp_depth = 10.0  # belt end seated this deep in the toolhead clamp
+        self.head_half = 23.0  # the head carrier's half width (its carriage plate)
+        # The beam stops `inset` short of the rail line: the Y block sits on the
+        # rail and its bolts go in from above, under the beam.  A station stands
+        # 30 from the beam's end, so that its post is wholly on the beam and its
+        # motor tower's base (64 wide) is 3 mm clear of the end stack (20 wide,
+        # on the rail line).  K, bed edge to the rail line, is then what the
+        # station needs behind the head's belt clamp at X = 0: 7 mm.
+        inset, station, gap = 15.0, 30.0, 7.0
+        K = inset + station + self.post_half + gap + self.head_half + self.clamp_depth
+        self.xL, self.xR = -X / 2 - K, X / 2 + K  # Y rail / end stack centre lines; the beam M1 -> M2 runs along the left one
+        self.gx0, self.gx1 = self.xL + inset, self.xR - inset  # gantry beam ends
+        self.L_gantry = self.gx1 - self.gx0
+        self.x_motor = (self.gx0 + station, self.gx1 - station)  # the Y motors, their towers, their belts' idler posts
+        self.x_idler = ((self.x_motor[0], self.x_motor[0] + self.idler_back), (self.x_motor[1], self.x_motor[1] - self.idler_back))  # (in line with the motor, behind and inboard)
+        self.door_z0 = 17.0  # the door's bottom edge: above the hinge knuckles
+        self.Lx_in = ceil_to(max(X + 2 * K + 100.0, 2 * (self.xL + 75.0 + T)), 5.0)  # clear width inside the walls
+        self.Lx_o = self.Lx_in + 40.0
+        self.Lr_x = ceil_to(X + 50.0, 50.0)  # X rail length (stock multiples of 50)
+        self.x_out = self.xL + 50.0  # tube output end (west)
+        self.x_hv = self.x_out + T  # tube HV end (east)
+        self.cradles = (self.x_out + 70.0, self.x_hv - 70.0)
+
+        # ---- the Y direction ------------------------------------------------
+        self.y_g0 = 50.0  # gantry centreline at Y = 0
+        self.y_beam0 = self.y_g0 - 50.0  # lens / M2 / M3 line at Y = 0
+        self.y_m = Y / 2 + 115.0  # Y motor line: the towers' top plates stop 6 mm short of the return idler at Y rear
+        self.y_tube = self.y_m + 30.0 + r  # tube axis: 9 mm clear of the motor bodies
+        self.y_rear = Y / 2 + 155.0 + 2 * r  # inner face of the rear wall: 10 mm behind the tube
+        self.Ly_in = ceil_to(self.y_rear + (Y / 2 + 80.0), 5.0)  # clear depth: 80 mm in front of the bed
+        self.y_front = self.y_rear - self.Ly_in  # inner face of the front wall
+        self.Ly_o = self.Ly_in + 40.0
+        self.yc = (self.y_front + self.y_rear) / 2
+        self.Lr_y = ceil_to(Y + 50.0, 50.0)
+        ys0 = min(-Y / 2 - 35.0, self.y_g0 - self.Lr_y / 2 - 5.0)
+        ys1 = max(Y / 2 + 78.0, self.y_g0 + self.Lr_y / 2 + 5.0)  # 19 mm short of the motor towers' bases
+        self.stack_y = (ys0, ys1)
+        self.L_stack = ceil_to(ys1 - ys0, 5.0)
+
+        # ---- Z stage stock lengths -----------------------------------------
+        # Lead screw and guide rod, cut to stock multiples of 5 mm.  The screw
+        # hangs from the coupler under the shelf; the rod stands on the shelf.
+        # Both run down through the lens carriage at Z = 0, 6 to 8 mm past it,
+        # and so stay well clear of the bed.
+        self.L_t8 = ceil_to(self.shelf - 50.0, 5.0)
+        self.L_rod = ceil_to(self.shelf - 27.0, 5.0)
+
+        # ---- frame members --------------------------------------------------
+        self.members: list[Member] = []
+        self.brackets: list[Bracket] = []
+        self._frame()
+
+        # ---- fixings and consumables ---------------------------------------
+        self.n_brackets = len(self.brackets)
+        self.n_panel_screws = sum(len(holes) for holes in self.panel_fixing_rows().values())
+        # Belt A at the home pose, from its clamp on the head to its clamp again:
+        # two runs along the beam to its two idlers, two runs back to the motor,
+        # a half turn on the pulley and a quarter turn on each idler.  Belt B is
+        # its mirror, the same length.
+        turn, back = self.x_idler[0]
+        clamp = -(self.head_half + self.clamp_depth)  # the west clamp's outer face, where the belt leaves the head
+        self.belt_length = round(
+            (clamp - turn) + (clamp - back)  # along the beam: west to the turning idler, east from the return idler
+            + 2 * (self.y_m - self.belt_pitch_r) - sum(self.y_g0 + y for y in self.idler_y)  # back to the motor, and away from it
+            + 2 * math.pi * self.belt_pitch_r,
+            1,
+        )
+
+    # ------------------------------------------------------------------ frame
+    def _member(self, name: str, profile: str, length: float, centre: tuple, rot: str, group: str = "frame") -> None:
+        self.members.append(Member(name, profile, length, tuple(round(c, 4) for c in centre), rot, group))
+
+    def _bracket(self, corner, u, v) -> None:
+        self.brackets.append(Bracket(f"bracket_{len(self.brackets) + 1:02d}", tuple(round(c, 4) for c in corner), u, v))
+
+    def _frame(self) -> None:
+        Li, Lo, H = self.Lx_in, self.Lx_o, self.H
+        yf, yr, yc, ym, yt = self.y_front, self.y_rear, self.yc, self.y_m, self.y_tube
+        px = Li / 2 + 10  # post / side rail centreline
+        R = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+        RX, RY, RZ = R
+        NX, NY, NZ = (-1.0, 0.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, -1.0)
+
+        def x_rail(level: str, y: float, z: float, length: float) -> None:
+            self._member(f"{level}_x_{'front' if y < yc else 'rear'}", "2020", length, (0.0, y, z), "X")
+
+        # Bottom ring and base panel (z 0..20).
+        for y in (yf - 10, yr + 10):
+            x_rail("bot", y, 10.0, Lo)
+        for sx, side in ((-1, "left"), (1, "right")):
+            self._member(f"bot_{side}_y", "2020", self.Ly_in, (sx * px, yc, 10.0), "Y")
+        self._member("bot_mid_x", "2020", Li, (0.0, 0.0, 10.0), "X")  # the base panel's one mid-span support
+
+        # Mid ring: carries the deck; the bay below holds the electronics.
+        for y in (yf - 10, yr + 10):
+            self._member("mid_x_front" if y < yc else "mid_x_rear", "2020", Li, (0.0, y, 140.0), "X")
+        for sx, side in ((-1, "left"), (1, "right")):
+            self._member(f"mid_{side}_y", "2020", self.Ly_in, (sx * px, yc, 140.0), "Y")
+        for tag, y in (("motor", ym), ("tube", yt)):
+            self._member(f"mid_{tag}_x", "2020", Li, (0.0, y, 140.0), "X")
+        span = ((ym - 10.0) + (yf + 20.0)) / 2
+        self.mid_y_x = sorted(
+            {self.xL, self.xR, *fill(-Li / 2 + 60.0, self.xL - 60.0, 350.0), *fill(self.xR + 60.0, Li / 2 - 60.0, 350.0)}
+        )
+        for i, x in enumerate(self.mid_y_x):
+            self._member(f"mid_y_{i + 1}", "2020", (ym - 10.0) - (yf + 20.0), (x, span, 140.0), "Y")
+
+        # Top ring and lid.
+        for y in (yf - 10, yr + 10):
+            x_rail("top", y, H - 10.0, Lo)
+        for sx, side in ((-1, "left"), (1, "right")):
+            self._member(f"top_{side}_y", "2020", self.Ly_in, (sx * px, yc, H - 10.0), "Y")
+        self.top_y_x = fill(-Li / 2 + 200.0, Li / 2 - 200.0, 600.0)
+        for i, x in enumerate(self.top_y_x):
+            self._member(f"top_y_{i + 1}", "2020", self.Ly_in, (x, yc, H - 10.0), "Y")
+
+        # Corner posts.
+        for sx, side in ((-1, "left"), (1, "right")):
+            for y, end in ((yf - 10, "front"), (yr + 10, "rear")):
+                self._member(f"post_{end}_{side}", "2020", H - 40.0, (sx * px, y, H / 2), "Z")
+
+        # Moving structure and the bed.
+        for sx, side in ((-1, "left"), (1, "right")):
+            self._member(f"stack_{side}", "2040", self.L_stack, (sx * abs(self.xL), sum(self.stack_y) / 2, self.z_deck + 20.0), "edgeY")
+        self._member("gantry", "2040", self.L_gantry, ((self.gx0 + self.gx1) / 2, self.y_g0, (self.z_gb + self.z_gt) / 2), "edgeX", "gantry")
+        for sx, side in ((-1, "left"), (1, "right")):
+            # each bed frame Y member hangs 3 mm inside the deck cut-out, under the deck
+            self._member(f"bed_y_{side}", "2020", self.Y + 54.0, (sx * (self.X / 2 + 7.0), 0.0, self.z_bf - 10.0), "Y")
+        # Each Y member lies just outside the bed's X travel (x from X/2 - 3 to
+        # X/2 + 17), so the tray can overhang it; the X members and cross
+        # members run between their faces toward the bed's centre.
+        for sy, end in ((-1, "front"), (1, "rear")):
+            self._member(f"bed_x_{end}", "2020", self.X - 6.0, (0.0, sy * (self.Y / 2 + 27.0), self.z_bf - 10.0), "X")
+        self.bed_cross_y = fill(-self.Y / 2 + 150.0, self.Y / 2 - 150.0, 300.0)
+        for i, y in enumerate(self.bed_cross_y):
+            self._member(f"bed_cross_{i + 1}", "2020", self.X - 6.0, (0.0, y, self.z_bf - 10.0), "X")
+
+        # ---- brackets ------------------------------------------------------
+        B = self._bracket
+        ring = [  # (corner, leg along the X rail, leg along the Y rail), legs pointing away from the corner
+            ((-Li / 2, yf), RX, RY),
+            ((-Li / 2, yr), (0.0, -1.0, 0.0), RX),
+            ((Li / 2, yf), RY, NX),
+            ((Li / 2, yr), NX, NY),
+        ]
+        for corner, a, b in ring:  # bottom: standing on the rails, the base panel is notched around them
+            B((*corner, 20.0), a, b)
+        for corner, a, b in ring:  # top: hanging under the rails, clear of the lid
+            B((*corner, H - 20.0), b, a)
+        B((-Li / 2, 10.0, 20.0), RX, RZ)  # the bottom mid-span member, on top of the rails
+        B((Li / 2, -10.0, 20.0), NX, RZ)
+        for y in (ym, yt):  # mid inner X members, hanging under
+            B((-Li / 2, y - 10.0, 130.0), RX, NZ)
+            B((Li / 2, y + 10.0, 130.0), NX, NZ)
+        for x in self.mid_y_x:  # mid Y members, hanging under
+            B((x + 10.0, yf + 20.0, 130.0), RY, NZ)
+            B((x - 10.0, ym - 10.0, 130.0), NY, NZ)
+        for x in self.top_y_x:  # top cross members, hanging under
+            B((x + 10.0, yf, H - 20.0), RY, NZ)
+            B((x - 10.0, yr, H - 20.0), NY, NZ)
+        # Each post joins the bottom and top X rails (a leaf on the rail, a leaf on
+        # the post's inner X face) and both mid rails (leaves on the rails' undersides).
+        for sx in (-1, 1):
+            ux = (-sx, 0.0, 0.0)
+            for y_c, sy in ((yf - 10, 1.0), (yr + 10, -1.0)):
+                B((sx * Li / 2, y_c - 10 * sx, 20.0), ux, RZ)
+                B((sx * Li / 2, y_c + 10 * sx, H - 20.0), ux, NZ)
+                B((sx * Li / 2, y_c + 10 * sx, 130.0), ux, NZ)
+                B((sx * px + 10 * sy, y_c + 10 * sy, 130.0), (0.0, sy, 0.0), NZ)
+        bx0, bx1 = -self.X / 2 + 3.0, self.X / 2 - 3.0  # bed frame corners: the Y members' inner faces, hanging under
+        by0, by1 = -self.Y / 2 - 17.0, self.Y / 2 + 17.0
+        zb = self.z_bf - 20.0
+        B((bx0, by0, zb), RY, RX)
+        B((bx1, by0, zb), NX, RY)
+        B((bx0, by1, zb), RX, NY)
+        B((bx1, by1, zb), NY, NX)
+        for y in self.bed_cross_y:
+            B((bx0, y - 10.0, zb), RX, NZ)
+            B((bx1, y + 10.0, zb), NX, NZ)
+
+    # ------------------------------------------------------------------ panels
+    @property
+    def gantry(self) -> Member:
+        """The beam itself: the one frame member that moves."""
+        return next(m for m in self.members if m.group == "gantry")
+
+    def hanger_y(self) -> list[float]:
+        """Stations of the bed hangers along each bed frame Y member."""
+        return [0.0, *(sy * (self.Y / 2 - 40.0) for sy in (-1.0, 1.0))] if self.Y >= 200.0 else [0.0]
+
+    def hinge_x(self) -> list[float]:
+        """The two door hinges, inboard of the posts."""
+        return [-(self.Lx_in / 2 - 60.0), self.Lx_in / 2 - 60.0]
+
+    def guard_segments(self) -> list[tuple[float, float]]:
+        """The tube guard's x ranges, in front of the tube and clear of what stands before it.
+
+        The main screen runs from beside the Y motor A tower to motor B's; the
+        tube's HV end shows east of motor B, behind the right-hand stack, and
+        gets a screen of its own when there is room for one.
+        """
+        main = (self.x_motor[0] + 35.0, self.x_motor[1] - 35.0)  # 3 mm east of the motor A tower
+        east = (self.xR + 10.0, min(self.x_hv + 20.0, self.Lx_in / 2 - 10.0))
+        return [main] + ([east] if east[1] - east[0] >= 60.0 else [])
+
+    def guard_holders(self) -> list[tuple[int, float]]:
+        """(segment, x) of every holder the guard stands in: one every 300 mm at most, 20 from each end."""
+        out = []
+        for i, (x0, x1) in enumerate(self.guard_segments()):
+            n = max(2, math.ceil((x1 - x0 - 40.0) / 300.0) + 1)
+            out += [(i, x0 + 20.0 + (x1 - x0 - 40.0) * k / (n - 1)) for k in range(n)]
+        return out
+
+    def y_guard(self) -> float:
+        """Rear face of the tube guard: its holders stop 2 mm short of the cradles' bases, behind the Y motor towers."""
+        return self.y_tube - self.r - 25.0
+
+    def side_grommet_x(self, side: str) -> float:
+        """Cable grommet on a side panel (local x: rear to front on the left, front to rear on the right)."""
+        return (self.y_rear + 18.0) - (self.y_m - 80.0) if side == "left" else (self.y_m - 80.0) - (self.y_front + 18.0)
+
+    def base_notches(self) -> list[tuple[float, float, float, float]]:
+        """Rectangles cut from the base panel where brackets stand on the bottom rails."""
+        return [b.footprint() for b in self.brackets if abs(b.corner[2] - 20.0) < 1e-6]
+
+    def electronics(self) -> dict[str, tuple[float, float, bool]]:
+        """Where the controller and the two PSUs stand on the base panel: {part: (x centre, y centre, turned)}.
+
+        The bay under the deck has four usable floor areas: the strips left and
+        right of the bed, the shallow strip in front of it, and the floor under
+        it (less headroom).  Each box takes the first area it fits in, near a
+        corner, clear of the boxes placed before it.
+        """
+        Li, X, Y = self.Lx_in, self.X, self.Y
+        yf, ym = self.y_front, self.y_m
+        free = self.z_mid - (self.z_base + self.panel_t)
+        areas = {
+            "left": (-Li / 2 + 20, self.xL - 30, yf + 20, ym - 20, free),
+            "right": (self.xR + 30, Li / 2 - 20, yf + 20, ym - 20, free),
+            "front": (-Li / 2 + 20, Li / 2 - 20, yf + 20, -Y / 2 - 15, free),
+            "under": (-X / 2 + 15, X / 2 - 15, -Y / 2 + 15, Y / 2 - 15, (self.z_bf - 20) - (self.z_base + self.panel_t)),
+        }
+        lp, wp, hp = self.psu_envelope()
+        items = [  # (part, size, areas in order of preference, rear corners first?)
+            ("controller_octopus", (153.0, 92.0, 17.0), ("left", "right", "under", "front"), False),
+            ("psu_24v", (200.0, 110.0, 30.0), ("left", "right", "under", "front"), False),
+            ("psu_laser", (lp, wp, hp), ("right", "left", "under", "front"), True),  # near the tube's HV end
+        ]
+        placed: list[tuple[float, float, float, float]] = []  # x0, x1, y0, y1
+        out: dict[str, tuple[float, float, bool]] = {}
+        for name, (a, b, h), order, rear in items:
+            for key in order:
+                x0, x1, y0, y1, head = areas[key]
+                found = None
+                for turned in (False, True):
+                    wa, wb = (b, a) if turned else (a, b)
+                    if wa > x1 - x0 or wb > y1 - y0 or h > head:
+                        continue
+                    corners = ((x0, y1 - wb), (x1 - wa, y1 - wb), (x0, y0), (x1 - wa, y0)) if rear else ((x0, y0), (x0, y1 - wb), (x1 - wa, y1 - wb), (x1 - wa, y0))
+                    for cx, cy in corners:
+                        box = (cx, cx + wa, cy, cy + wb)
+                        if all(box[2] > p[3] + 10 or p[2] > box[3] + 10 or box[0] > p[1] + 10 or p[0] > box[1] + 10 for p in placed):
+                            found = (box, turned)
+                            break
+                    if found:
+                        break
+                if found:
+                    box, turned = found
+                    placed.append(box)
+                    out[name] = ((box[0] + box[1]) / 2, (box[2] + box[3]) / 2, turned)
+                    break
+            else:
+                raise ValueError(f"{name} ({a:g} x {b:g} x {h:g} mm) does not fit in the electronics bay: enlarge the work area")
+        return out
+
+    def panel_fixing_rows(self) -> dict[str, list[tuple[float, float]]]:
+        """Screw positions (mm from the panel's own edges) fixing each wall to the frame."""
+        pitch = 250.0
+        rows: dict[str, list[tuple[float, float]]] = {}
+        for name, w, h, edge_v in (
+            ("left", self.Ly_o - 4.0, self.H, 8.0),  # vertical edges sit over the posts' slots
+            ("right", self.Ly_o - 4.0, self.H, 8.0),
+            ("rear", self.Lx_o, self.H, 10.0),
+            ("top", self.Lx_o, self.Ly_o, 10.0),
+        ):
+            pts = []
+            for x in (edge_v, w - edge_v):
+                pts += [(x, y) for y in (10.0, h - 10.0, *fill(10.0, h - 10.0, pitch))]
+            for y in (edge_v, h - edge_v):
+                pts += [(x, y) for x in fill(10.0, w - 10.0, pitch)]
+            rows[name] = pts
+        return rows
+
+    # ------------------------------------------------------------------ misc
+    def psu_envelope(self) -> tuple[float, float, float]:
+        return PSU_ENVELOPES[self.spec.tube_power]
+
+    def summary(self) -> dict:
+        return {
+            "envelope_mm": [self.Lx_o, self.Ly_o, self.H],
+            "clear_inside_mm": [self.Lx_in, self.Ly_in, self.H_in],
+            "work_area_mm": [self.X, self.Y, self.Z],
+            "beam_height_mm": self.z_beam,
+            "extrusion_metres": {"2020": round(sum(m.length for m in self.members if m.profile == "2020") / 1000, 2), "2040": round(sum(m.length for m in self.members if m.profile == "2040") / 1000, 2)},
+            "members": len(self.members),
+            "brackets": len(self.brackets),
+            "belt_length_mm": self.belt_length,
+        }

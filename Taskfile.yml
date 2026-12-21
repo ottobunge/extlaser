@@ -1,0 +1,31 @@
+# Every target is listed by `task --list`.  Run inside `nix develop`.
+version: "3"
+
+tasks:
+  default:
+    deps: [test]
+
+  test:
+    desc: "The generator's own tests: layout, sheets, placements, rotations (no CAD needed)."
+    cmds:
+      - python -m pytest tests -q -m "not cad"
+
+  test:all:
+    desc: "Also build small machines with solidcraft-cli and check their travel and fits (minutes)."
+    cmds:
+      - python -m pytest tests -q
+
+  show:
+    desc: "Print a machine's numbers without building it (default: the 400 x 300 x 50 mm, 50 W machine)."
+    cmds:
+      - python -m extlaser show -- "{{.CLI_ARGS}}"
+
+  build:
+    desc: "Build a machine into build/ (default: the 400 x 300 x 50 mm, 50 W machine)."
+    cmds:
+      - python -m extlaser build --out build -- "{{.CLI_ARGS}}"
+
+  build:small:
+    desc: "Build the smallest sensible machine (300 x 200 x 30 mm, 40 W): the quickest way to see the whole machine."
+    cmds:
+      - python -m extlaser build --out build --spec machines/k40-size-40w.json

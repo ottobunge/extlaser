@@ -1,0 +1,201 @@
+# Design notes
+
+How the machine is arranged, what it assumes about the parts it is built
+from, and what it leaves out.  The numbers are all derived in
+`extlaser/layout.py`; this page explains them.
+
+## Inputs and conventions
+
+| Input | Meaning | Range |
+| --- | --- | --- |
+| `x_travel`, `y_travel` | the cutting travels | 100 .. 1500 mm |
+| `z_travel` | the focus travel, from the focal point on the bed's surface upwards | 10 .. 80 mm |
+| `tube_power` | the sealed CO2 tube's class: fixes its length and diameter and its PSU's size | 40, 50, 60, 80, 100, 130, 150 W |
+| `panel_t` | the plywood thickness (the walls, deck, base, door) | 3 .. 12 mm |
+
+World coordinates: X left to right, Y front to rear, Z up.  The origin is the
+centre of the bed in X and Y and the underside of the frame in Z.  Every part
+is placed at the home pose: X = Y = 0 (the lens over the bed's centre), Z = 0
+(the focal point on the bed's surface, the nozzle tip 3 mm above it), door shut.
+
+## The vertical stack
+
+Everything hangs off the deck's height.  Measured from the deck's top surface:
+
+| Height | What |
+| --- | --- |
+| 0 | deck: the floor of the cutting chamber, 6 mm plywood on the mid rails |
+| -11 | top of the honeycomb bed, in a shallow well in the deck's opening |
+| 40 .. 48 | Y rails, on the 2040 end stacks |
+| 53 .. 59 | joint plates under the gantry beam |
+| 59 .. 99 | the gantry beam (2040 on edge) |
+| 79 | centreline of the X rail on the beam's front face |
+| 114, 124 | belt A and belt B: each Y station's belt runs at its own height |
+| SH = z_beam - 24 | the head's shelf: its underside; the Z drive hangs below it, the turning mirror's mount stands on it |
+| z_beam - 18 | the shelf's top, the Z motor's face, the mirror mounts' bases |
+| z_beam | the beam's centreline: tube, M1, M2, M3 and the lens at Z top |
+
+The beam height follows from the Z travel.  At Z top the lens carriage (16 mm
+above the lens) and the nut's flange on it (3 mm) must stop 2 mm short of the
+25 mm coupler, which hangs 1 mm under the 6 mm shelf; the turning mirror's
+mount is 6 mm of base and 18 mm to the mirror centre.  So:
+
+    z_beam = max(z_lens0 + 19 + 2 + 25 + 1 + 6 + 18 + z_travel, deck + 146)
+           = max(z_lens0 + 71 + z_travel, deck + 146)
+
+with `z_lens0 = z_bed + 50.8` (the lens's focal length).  The second term is
+a floor: a short Z must not pull the beam down into the belts.  M2's bracket
+reaches 24 mm below the beam, and the belts' idlers stand up to deck + 128.5,
+so the floor keeps 3 mm between them.  The walls must clear the taller of
+motor B (194.5 above the deck) and the tube (its top plus 25 mm), rounded up
+to 5 mm; 20 mm rails close the box top and bottom.
+
+## The Y drive: CoreXY with clamped belts
+
+Two NEMA17 motors stand on printed towers behind the gantry, each with a GT2
+20T pulley.  Each belt is one height all the way round (no twisting between
+levels): belt A at +114 on the left, belt B at +124 on the right.
+
+Each belt turns at the end of the gantry beam nearest its motor, on two
+toothed idlers that share one printed post.  The run arriving from the head
+along the front of the beam meets the first idler, in line with the motor,
+which turns it by a quarter turn onto the near tangent of the motor pulley.
+The belt goes half round the pulley and leaves on the far tangent, a pulley's
+width (12.2 mm) from where it arrived, and meets the second idler: one
+pulley's width inboard of the first and 22 mm behind it.  That idler turns it
+by a quarter turn onto the rear run along the beam, back to the head.  Both
+ends of the belt clamp into one printed clamp on the head: A's on the head's
+west side, B's on its east side.
+
+So the head moving 1 mm away from the left station takes 2 mm of belt on A and
+pays out 2 mm on B, and the gantry moving 1 mm takes 2 mm on both: the usual
+CoreXY, with both idlers of a belt riding the gantry instead of standing at
+the frame's corners.  The belt's length is constant whatever the pose, and is
+printed in the bill of materials.  Sliding the motor back in its tower's
+slotted holes tensions it.
+
+The two posts are one printed part in two heights (10 and 20 mm, to reach the
+two belt heights), drilled for either end of the beam; each station uses two
+of its six axle positions.  The left one stops 1 mm short of the beam's front
+face, where M2's bracket stands.
+
+The Y rails lie `K` = 107 mm out from the bed's edge at each end.  The gantry,
+2040 on edge, stops 15 mm short of each rail: the Y carriage block sits on the
+rail and its bolts go in from above, under the beam.  A station stands 30 mm
+from the beam's end, so its post is wholly on the beam, and 22 mm from it
+inboard is the limit of the post; the head's belt clamp stops 7 mm short of
+that when the lens reaches the bed's edge.  The motor towers' bases (64 wide)
+stand 3 mm clear of the end stacks, and their line is 115 mm behind the bed's
+rear edge, far enough for the towers to clear the posts at Y rear.
+
+## The optics
+
+    tube (along X, at the rear) --+X--> M1 (on its tower) --(-Y)--> M2 (on the beam's left end)
+                                   --(-Y)--> M3 (on the head) --(-Z)--> lens --> work
+
+The tube lies along the rear wall on two printed cradles, its output end 50 mm
+from mirror 1.  M1 turns the beam forward along x = xL, the Y rail's line;
+M2 rides the gantry at that x and carries the beam forward to the head's line,
+50 mm in front of the gantry's centreline; M3 turns it down through the lens.
+All three are 20 mm silicon mirrors on printed mounts: the mirror sits 0.2 mm
+in front of a 45-degree sail with its face on the mount's origin plane.
+
+A plywood screen stands between the working area and the tube, in holders on
+the deck, clear of the motor towers and the cradles.
+
+## The Z stage: focus
+
+A NEMA17 over the head's shelf drives a T8 lead screw through a rigid coupler;
+an 8 mm rod beside it guides.  Both run down through the printed lens
+carriage, which also holds the lens tube and the air nozzle.  The screw and
+the rod are cut from the shelf height so that at Z = 0 both still run through
+the carriage and stop well above the bed.
+
+## The frame and the panels
+
+2020 extrusion, as Voron and most small printers use it, with cast inside
+corner brackets (two leaves, 20 x 20 x 20) in every concave corner:
+
+* a bottom ring on rubber feet, carrying the base panel;
+* four posts;
+* a mid ring 130 mm up, carrying the deck, with Y members under the end stacks
+  and the motor towers and X members under the tube;
+* a top ring under the lid.
+
+Below the deck is the electronics bay (104 mm clear); above it the cutting
+chamber.  The plywood walls screw to the frame's outer faces, so every panel
+is a flat sheet with holes on the slot lines and no folds: the door is the
+whole front wall, on a lift-off hinge at its bottom edge that drops it forward
+and down; the lid is 3 mm polycarbonate.
+
+The deck's opening takes the bed: a honeycomb panel on a steel tray on a small
+2020 frame hung from the deck's underside by printed Z brackets, so the bed
+does not depend on anything in the bay.
+
+Brackets standing on the bottom rails are notched out of the base panel; the
+deck and base are notched at the posts' corners.
+
+## The electronics bay
+
+Three boxes stand on the base panel and take the first free floor area in this
+order: left of the bed, right of it, under it (less headroom), in front of it
+(shallow).  The controller (153 x 92 x 17) and the 24 V PSU (200 x 110 x 30)
+are placed first, the laser PSU (its class's envelope) last, near the tube's
+HV end.  If nothing fits the build stops and says so: enlarge the work area.
+
+## The bought-in parts it assumes
+
+| Part | Modelled as | Where to change it |
+| --- | --- | --- |
+| MGN12H carriage | 45.4 long, 27 wide, 13 tall, four M3 x 3.5 holes on a 20 x 20 square about its centre (HIWIN MG series catalogue) | `MGN12H` in `extlaser/parts.py` |
+| MGN12 rail | 12 x 8, mounting holes every 25 mm, 12.5 mm from each end; stock lengths a multiple of 50 | `mgn12_rail()` |
+| NEMA17 | 42.3 square, 40 long, 22 mm pilot, 5 x 24 shaft | `NEMA17` |
+| GT2 20T pulley and toothed idler | 9 wide, flanges 18 across, pitch radius 6.1, 5 mm bore | `GT2_20T` |
+| Sealed CO2 tube | glass envelope: length and diameter by class (40 W 700 x 50, 50 W 800 x 50, 60 W 1000 x 55, 80 W 1100 x 60, 100 W 1250 x 80, 130 W 1450 x 80, 150 W 1650 x 80) | `TUBE_DEFAULTS` in `extlaser/layout.py` |
+| Laser PSU | envelope by class (50 W: 206 x 135 x 55) | `PSU_ENVELOPES` |
+| Controller | a 153 x 92 x 17 box: BIGTREETECH Octopus V1.1 with a CB1 | `controller()` |
+| Si mirror | 20 x 3 | `co2_mirror()` |
+| Lens tube and nozzle | tube OD 19 x 31 for a 50.8 mm lens; nozzle tip 47.8 below the lens centre | `lens_tube()`, `air_nozzle()` |
+| T8 screw, brass nut, 8 mm shaft, coupler | 8 mm screw; nut body 10.2, flange 18 x 3; coupler 19 x 25 | `T8_NUT`, the builders in `extlaser/parts.py` |
+| Honeycomb bed | the work area, 10 mm thick, modelled solid | `honeycomb()` |
+
+Measure what you can actually buy and change the table before cutting
+anything: a different carriage or tube moves every hole and wall that depends
+on it, which is the point of generating the machine.
+
+## What is simplified or left out
+
+* **Belts** are in the bill of materials by length but have no geometry.
+* **Fasteners** (T-nuts, screws, washers) are counted, not modelled.
+* **T-slots** in the extrusion are a simplified profile: a 6.2 mouth and an
+  8 mm channel; it stands in for the real T and is narrower than a T-nut.
+* **Wiring, hose, ducting, limit switches, the interlock and the feet** are
+  listed to buy and not placed.
+* **The honeycomb** is a solid block; the controller and PSUs are boxes.
+* **Mass** is estimated from each part's volume and a library density:
+  plywood and the honeycomb as oak (0.75 g/cm3), electronics as ABS.
+* The laser tube's electrodes are modelled as narrower cylinders inside its
+  envelope; the tube's length input is its overall length.
+
+## How it is checked
+
+Without the CAD kernel, on six sizes from 150 x 150 x 20 to 1000 x 1000 x 80:
+
+* the layout's own constraints (focus on the bed at Z = 0, the carriage
+  clearing the coupler at Z top, rails and belts and clearances, notches);
+* every sheet outline's area, every rotation read back, the frame's boxes
+  against each other.
+
+With `solidcraft-cli`:
+
+* every part comes out as one closed solid of the size it was meant to be;
+* the assembly's bill of materials equals the generator's own placements;
+* each axis is driven to each end and moves exactly the travel asked for;
+* each axis is swept through its whole range in 5 or 10 mm steps and the
+  door through 95 degrees in 5 degree steps: nothing may touch;
+* at the work envelope's corners, with Z up, and with the door half and fully
+  open, no two parts may overlap;
+* the STLs of the printed parts enclose the same volume as their solids.
+
+A build prints the verdict and exits with status 1 if any check fails;
+`reports/verification.json` holds the detail.

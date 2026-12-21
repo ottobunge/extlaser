@@ -1,0 +1,15 @@
+# what a build writes: regenerate it with `task build`
+build/
+examples/
+# the design files of a build are large and reproducible: never keep them apart from their build
+*.design.json
+*.design.json.bak
+# local scratch and caches
+.scratch/
+.ruff_cache/
+__pycache__/
+.pytest_cache/
+*.pyc
+result
+result-*
+.DS_Store

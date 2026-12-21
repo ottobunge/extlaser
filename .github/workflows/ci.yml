@@ -1,0 +1,29 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Generator tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - run: nix develop --command python -m pytest tests -q -m "not cad"
+
+  build:
+    name: Build a machine with solidcraft-cli and verify it
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@main
+        with:
+          extra-conf: |
+            extra-platforms = x86_64-linux
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+      # The AppImage needs FHS-style ELF loading: the dev shell runs the CLI through its own loader.
+      - run: nix develop --command bash -c 'python -m pytest tests -q -m cad -p no:cacheprovider'

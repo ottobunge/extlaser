@@ -1,0 +1,108 @@
+"""A machine built with solidcraft-cli, and what the CAD kernel says about it.  Marked `cad`: minutes, not seconds."""
+import glob
+import json
+import os
+import shutil
+import struct
+
+import pytest
+
+from extlaser.build import Machine
+from extlaser.layout import Spec
+
+pytestmark = pytest.mark.cad
+
+_CANDIDATES = ("/nix/store/*-solidcraft-*/bin/solidcraft-cli", "/nix/store/*-solidcraft-*/usr/bin/solidcraft-cli")
+HAS_CLI = bool(os.environ.get("SOLIDCRAFT_CLI") or shutil.which("solidcraft-cli") or any(glob.glob(p) for p in _CANDIDATES))
+needs_cli = pytest.mark.skipif(not HAS_CLI, reason="solidcraft-cli not found: run inside `nix develop`")
+
+
+def stl_volume(path) -> float:
+    """The volume a binary STL encloses, by the divergence theorem over its triangles."""
+    data = path.read_bytes()
+    count = struct.unpack("<I", data[80:84])[0]
+    volume = 0.0
+    for i in range(count):
+        values = struct.unpack("<12f", data[84 + 50 * i : 84 + 50 * i + 48])
+        a, b, c = values[3:6], values[6:9], values[9:12]
+        volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
+    return abs(volume)
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """The smallest machine, built once for this module: its parts, its assembly, its verification."""
+    if not HAS_CLI:
+        pytest.skip("solidcraft-cli not found: run inside `nix develop`")
+    machine = Machine(Spec(150, 150, 20, tube_power=40), tmp_path_factory.mktemp("extlaser"))
+    return machine, machine.build(jobs=4, verify=True, renders=False)
+
+
+@needs_cli
+def test_every_part_is_one_closed_solid_of_the_intended_size(built):
+    machine, _ = built
+    for name, part in machine.parts.items():
+        info = machine.part_info[name]
+        assert (machine.dir / "designs" / part.file).exists(), name
+        assert (machine.dir / "step" / f"{name}.step").stat().st_size > 500, name
+        assert (machine.dir / "stl" / f"{name}.stl").exists() == part.stl, name
+        assert (machine.dir / "dxf" / f"{name}.dxf").exists() == part.dxf, name
+        assert info["volume_cm3"] > 0
+        assert all(abs(a - b) < 0.05 for a, b in zip(info["size_mm"], (part.bbox[1][i] - part.bbox[0][i] for i in range(3)), strict=True)), name
+
+
+@needs_cli
+def test_printed_parts_mesh_to_the_solid_they_were_modelled_as(built):
+    """An STL for printing must enclose the same solid the kernel measured: within a half per cent."""
+    machine, _ = built
+    printed = 0
+    for name, part in machine.parts.items():
+        if part.stl and machine.part_info[name]["volume_cm3"] > 0.5:  # a pin or a thin ring is all chord error
+            assert stl_volume(machine.dir / "stl" / f"{name}.stl") == pytest.approx(machine.part_info[name]["volume_cm3"] * 1000, rel=0.005), name
+            printed += 1
+    assert printed >= 15
+
+
+@needs_cli
+def test_assembly_has_four_joints_and_nothing_loose(built):
+    machine, summary = built
+    assert len(machine.assembly.joints()) == 4
+    assert machine.free == []
+    assert (machine.dir / "step" / f"{machine.id}.step").stat().st_size > 100_000
+    assert summary["summary"]["verification"]["ok"]
+
+
+@needs_cli
+def test_bill_of_materials_counts_what_the_assembly_places(built):
+    """SolidCraft's own bill of materials agrees with the generator placement by placement."""
+    machine, _ = built
+    counted = {}
+    for row in machine.bom:
+        counted[row["part_number"]] = counted.get(row["part_number"], 0) + float(row["count"])
+    for part, count in machine.assembly.counts().items():
+        assert counted[machine.parts[part].part_number] == count
+    for pn, _desc, qty, _note in machine.assembly.virtuals():
+        assert counted[pn] == 1 and float(next(r["quantity"] for r in machine.bom if r["part_number"] == pn)) == float(qty)
+
+
+@needs_cli
+def test_every_axis_reaches_its_ends_and_nothing_touches_on_the_way(built):
+    machine, summary = built
+    report = summary["summary"]["verification"]
+    assert report["poses"] == 14 and report["sweeps"] == 4
+    assert report["interferencing_poses"] == [] and report["sweeps_with_contacts"] == []
+    detail = json.loads((machine.folder("reports") / "verification.json").read_text())
+    travel = {(name, joint): value for name, entry in detail["poses"].items() for joint, value in entry.get("travel_mm", {}).items()}
+    L = machine.layout
+    assert travel[("x_right", "X")] == pytest.approx(L.X / 2) and travel[("x_left", "X")] == pytest.approx(-L.X / 2)
+    assert travel[("y_rear", "Y")] == pytest.approx(L.Y / 2) and travel[("y_front", "Y")] == pytest.approx(-L.Y / 2)
+    assert travel[("z_top", "Z")] == pytest.approx(L.Z)
+
+
+@needs_cli
+def test_reports_are_written(built):
+    machine, _ = built
+    reports = machine.folder("reports")
+    assert (reports / "bom.md").read_text().startswith(f"# Bill of materials: {machine.id}")
+    assert (reports / "cut-list.md").read_text().startswith(f"# Cut list: {machine.id}")
+    assert (reports / "summary.json").exists() and (reports / "verification.json").exists()
