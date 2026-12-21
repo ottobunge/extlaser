@@ -152,8 +152,16 @@ class Layout:
         self.z_gb = zd + 59.0  # gantry beam underside
         self.z_gt = zd + 99.0  # gantry beam top
         self.z_xrail = zd + 79.0  # X rail centreline
-        self.z_belt_a = zd + 114.0  # belt A: the left station, idlers 10 mm proud of the beam
-        self.z_belt_b = zd + 124.0  # belt B: the right station, idlers 20 mm proud
+        self.belt_width = 6.0  # GT2 belt width along the vertical pulley shaft
+        self.belt_t = 1.38
+        self.belt_pitch_r = 6.1
+        self.pulley_flange_d = 18.0
+        self.pulley_half_height = 4.5
+        self.motor_plate_t = 6.0
+        self.motor_lift = self.motor_plate_t + 2.0 + self.pulley_half_height
+        self.z_belt_x = zd + 114.0  # X belt centre plane above the gantry beam
+        self.z_belt_y = zd + 47.0  # Y belt centre planes beside the end stacks
+        self.z_xface = self.z_belt_x + self.motor_lift  # the X motor sits on its plate, shaft down
         # The bed and the lens.  Z = 0 puts the focal point on the bed's surface,
         # with the nozzle tip 3 mm above it; Z lifts the lens from there.
         self.z_bed = zd - 11.0  # top of the honeycomb bed: a shallow well in the deck
@@ -163,43 +171,52 @@ class Layout:
         # Beam height: at Z top the lens carriage (16 + 3 for the nut's flange)
         # stops 2 mm short of the 25 mm coupler under the 6 mm shelf, on which
         # the turning mirror's mount stands (6 + 18 to the mirror centre).  A
-        # short Z must not pull the beam down into the belts: it clears their
-        # idlers (deck + 128.5) by 3 mm even under M2's bracket, 24 below it.
-        self.z_beam = max(self.z_lens0 + 19.0 + 2.0 + 25.0 + 1.0 + 6.0 + self.mount_h + Z, zd + 146.0)
+        # short Z must not pull the shelf down into the X drive: its underside
+        # stays 2 mm above the head's belt clamps (belt + 7), which leaves the
+        # carriage plate 5 mm above their top screws.
+        self.z_beam = max(self.z_lens0 + 19.0 + 2.0 + 25.0 + 1.0 + 6.0 + self.mount_h + Z, self.z_belt_x + 7.0 + 2.0 + 24.0)
         self.shelf = self.z_beam - 24.0 - zd  # the head's shelf: underside, above the deck
-        self.H_in = ceil_to(max(zd + 194.5, self.z_beam + r + 25.0), 5.0)  # clear height inside the walls
+        self.H_in = ceil_to(max(self.z_xface + 40.0 + 25.0, self.z_beam + r + 25.0), 5.0)  # clear height inside the walls: 25 over the X motor, or over the tube
         self.H = self.H_in + 40.0  # overall: bottom and top rails
 
-        # ---- the gantry's belt stations, and so the X direction ------------
-        # One belt, one height.  At the start of the beam's run a toothed idler in
-        # line with the motor turns the run from the head by a quarter turn onto
-        # the pulley's near tangent; the belt goes half round the pulley and
-        # comes back on its far tangent to a second idler, one pulley diameter
-        # inboard of the first, which turns it onto the run back to the head.
-        # That second idler sits 22 behind the first, far enough for the rear
-        # run leaving it to pass nearly 4 mm clear of the first idler's 18 mm disc.
-        self.belt_pitch_r = 6.1  # 20T GT2 pitch radius
-        self.idler_back = 2 * self.belt_pitch_r  # the second idler, inboard of its motor's line
-        self.idler_y = (3.0, 25.0)  # idler centres off the gantry centreline: in line with the motor, and behind it
-        self.run_y = (self.idler_y[0] - self.belt_pitch_r, self.idler_y[1] - self.belt_pitch_r)  # the two runs along the beam, 6 wide
-        self.post_half = 22.0  # the idler post's half width, about its motor's line: its return idler's disc is inside it
-        self.post_y = (-9.0, self.idler_y[1] + 9.0)  # its front face (1 mm shy of the beam's) and its rear face (the rear idler's back edge)
-        self.post_screw = 15.5  # its two screws, either side of its axle holes, in the beam's top slot
-        self.clamp_depth = 10.0  # belt end seated this deep in the toolhead clamp
+        # ---- the drives, and so the X direction -----------------------------
+        # Each belt path wraps two 20T pulleys with vertical shafts. The belt
+        # stands on edge, with its straight runs a pitch diameter apart.
+        self.clamp_depth = 10.0  # belt end seated this deep in a clamp
+        self.clamp_end_offset = 0.5  # home-pose end offset from the clamp face in the CAD display
+        self.x_clamp_back = 5.0  # back edge of each head clamp, before the rear run
+        self.idler_clear = 5.0  # an idler's lower flange above what it stands on
+        # X: a motor stands on the beam near its right end and a toothed idler
+        # near its left, both on a line 3 mm behind the gantry's centreline, and
+        # one belt runs in one plane over the beam's top.  Both its ends are
+        # clamped on the head, one at each side, each in the run in front of the
+        # pulleys; the run behind passes freely behind both clamps. As the
+        # head travels east one side of the loop grows by exactly what the
+        # other loses.  The motor has to ride on the gantry: from a motor on
+        # the frame every path to the head would grow or shrink together, and
+        # a belt cannot change its length.
+        self.belt_line = 3.0  # the X pulleys' centres off the gantry centreline
+        self.run_y = (self.belt_line - self.belt_pitch_r, self.belt_line + self.belt_pitch_r)  # the belt's two runs along the beam
         self.head_half = 23.0  # the head carrier's half width (its carriage plate)
+        self.mount_half = 28.0  # the X motor mount's half width, about the motor's line
         # The beam stops `inset` short of the rail line: the Y block sits on the
         # rail and its bolts go in from above, under the beam.  A station stands
-        # 30 from the beam's end, so that its post is wholly on the beam and its
-        # motor tower's base (64 wide) is 3 mm clear of the end stack (20 wide,
-        # on the rail line).  K, bed edge to the rail line, is then what the
-        # station needs behind the head's belt clamp at X = 0: 7 mm.
-        inset, station, gap = 15.0, 30.0, 7.0
-        K = inset + station + self.post_half + gap + self.head_half + self.clamp_depth
+        # 30 from the beam's end, so that its mount is wholly on the beam and
+        # its Y motor tower's base (64 wide) is 3 mm clear of the end stack (20
+        # wide, on the rail line).  K, bed edge to the rail line, is then what
+        # the station needs clear of the head's belt clamp at X = 0: 10 mm.
+        inset, station, gap = 15.0, 30.0, 10.0
+        K = inset + station + self.mount_half + gap + self.head_half + self.clamp_depth
         self.xL, self.xR = -X / 2 - K, X / 2 + K  # Y rail / end stack centre lines; the beam M1 -> M2 runs along the left one
         self.gx0, self.gx1 = self.xL + inset, self.xR - inset  # gantry beam ends
         self.L_gantry = self.gx1 - self.gx0
-        self.x_motor = (self.gx0 + station, self.gx1 - station)  # the Y motors, their towers, their belts' idler posts
-        self.x_idler = ((self.x_motor[0], self.x_motor[0] + self.idler_back), (self.x_motor[1], self.x_motor[1] - self.idler_back))  # (in line with the motor, behind and inboard)
+        # The stations' lines, west and east.  On the deck under each a Y motor
+        # stands on its tower; on the beam over each stands the X drive's idler
+        # (west) or motor (east).
+        self.x_motor = (self.gx0 + station, self.gx1 - station)
+        self.y_drive_offset = inset + station  # inboard of the Y rails, under the joint plate extensions
+        self.tower_foot_holes = ((-25.0, 0.0), (25.0, 0.0))
+        self.pedestal_foot_holes = ((0.0, -11.0), (0.0, 11.0))
         self.door_z0 = 17.0  # the door's bottom edge: above the hinge knuckles
         self.Lx_in = ceil_to(max(X + 2 * K + 100.0, 2 * (self.xL + 75.0 + T)), 5.0)  # clear width inside the walls
         self.Lx_o = self.Lx_in + 40.0
@@ -211,7 +228,10 @@ class Layout:
         # ---- the Y direction ------------------------------------------------
         self.y_g0 = 50.0  # gantry centreline at Y = 0
         self.y_beam0 = self.y_g0 - 50.0  # lens / M2 / M3 line at Y = 0
-        self.y_m = Y / 2 + 115.0  # Y motor line: the towers' top plates stop 6 mm short of the return idler at Y rear
+        self.y_m = Y / 2 + 115.0  # Y motor line: the towers' top plates stop 15 mm short of the joint plate at Y rear
+        self.y_fid = self.y_g0 - Y / 2 - 60.0  # front idlers: 35 mm ahead of the joint plate at Y front
+        self.clamp_y = 15.0  # Y belt clamp centre, behind the gantry centreline
+        self.y_clamp_mount_holes = ((-12.0, -5.0), (12.0, 5.0))
         self.y_tube = self.y_m + 30.0 + r  # tube axis: 9 mm clear of the motor bodies
         self.y_rear = Y / 2 + 155.0 + 2 * r  # inner face of the rear wall: 10 mm behind the tube
         self.Ly_in = ceil_to(self.y_rear + (Y / 2 + 80.0), 5.0)  # clear depth: 80 mm in front of the bed
@@ -240,18 +260,14 @@ class Layout:
         # ---- fixings and consumables ---------------------------------------
         self.n_brackets = len(self.brackets)
         self.n_panel_screws = sum(len(holes) for holes in self.panel_fixing_rows().values())
-        # Belt A at the home pose, from its clamp on the head to its clamp again:
-        # two runs along the beam to its two idlers, two runs back to the motor,
-        # a half turn on the pulley and a quarter turn on each idler.  Belt B is
-        # its mirror, the same length.
-        turn, back = self.x_idler[0]
-        clamp = -(self.head_half + self.clamp_depth)  # the west clamp's outer face, where the belt leaves the head
-        self.belt_length = round(
-            (clamp - turn) + (clamp - back)  # along the beam: west to the turning idler, east from the return idler
-            + 2 * (self.y_m - self.belt_pitch_r) - sum(self.y_g0 + y for y in self.idler_y)  # back to the motor, and away from it
-            + 2 * math.pi * self.belt_pitch_r,
-            1,
-        )
+        # Two straight spans plus two half-wraps. The head replaces its width
+        # in the X front run. The seated ends count toward the cut lengths on
+        # both axes, and the Y cut length includes the full two straight spans.
+        r_p = self.belt_pitch_r
+        self.belt_x_span = self.x_motor[1] - self.x_motor[0]  # on the beam: idler line to motor line
+        self.belt_y_span = self.y_m - self.y_fid  # beside the stack: motor line to front idler line
+        self.belt_length = round(2 * self.belt_x_span - 2 * self.head_half + 2 * math.pi * r_p, 1)
+        self.belt_length_y = round(2 * self.belt_y_span + 2 * math.pi * r_p, 1)
 
     # ------------------------------------------------------------------ frame
     def _member(self, name: str, profile: str, length: float, centre: tuple, rot: str, group: str = "frame") -> None:
@@ -424,7 +440,7 @@ class Layout:
         tube's HV end shows east of motor B, behind the right-hand stack, and
         gets a screen of its own when there is room for one.
         """
-        main = (self.x_motor[0] + 35.0, self.x_motor[1] - 35.0)  # 3 mm east of the motor A tower
+        main = (self.x_motor[0] + 35.0, self.x_motor[1] - 35.0)  # 3 mm inside the Y motor tower bases
         east = (self.xR + 10.0, min(self.x_hv + 20.0, self.Lx_in / 2 - 10.0))
         return [main] + ([east] if east[1] - east[0] >= 60.0 else [])
 
@@ -529,5 +545,5 @@ class Layout:
             "extrusion_metres": {"2020": round(sum(m.length for m in self.members if m.profile == "2020") / 1000, 2), "2040": round(sum(m.length for m in self.members if m.profile == "2040") / 1000, 2)},
             "members": len(self.members),
             "brackets": len(self.brackets),
-            "belt_length_mm": self.belt_length,
+            "belt_length_mm": {"X": self.belt_length, "Y": self.belt_length_y},
         }

@@ -45,11 +45,21 @@ def test_subassemblies_hold_the_moving_parts_and_the_frame_the_rest(machine):
     placed = [o.name for o in assembly.frame] + [o.name for g in assembly.groups.values() for o in g]
     assert len(placed) == len(set(placed))
     assert [name for name, *_ in SUBS] == list(assembly.groups)
-    assert {"beam", "joint_plate_l", "joint_plate_r", "xrail", "idler_l1", "idler_r2", "m2_mirror"} <= {o.name for o in assembly.groups["gantry"]}
-    assert {"carrier", "xblock", "clamp_a", "clamp_b", "z_motor", "z_screw", "z_rod", "m3_mirror"} <= {o.name for o in assembly.groups["head"]}
+    assert {
+        "beam", "joint_plate_l", "joint_plate_r", "yblock_l", "yblock_r", "xrail",
+        "x_idler_mount", "x_motor_mount", "x_idler", "x_pulley", "x_motor",
+        "yclamp_l", "yclamp_r", "m2_mirror", "belt_x",
+    } <= {o.name for o in assembly.groups["gantry"]}
+    assert {"carrier", "xblock", "clamp_w", "clamp_e", "z_motor", "z_screw", "z_rod", "m3_mirror"} <= {o.name for o in assembly.groups["head"]}
     assert {"carriage", "lens_tube", "nozzle", "z_nut"} == {o.name for o in assembly.groups["lens"]}
     assert {"door_panel", "hinge_leaf_1", "hinge_leaf_2", "window", "strip_bottom", "strip_top", "strip_left", "strip_right"} == {o.name for o in assembly.groups["door"]}
-    assert {"base", "deck", "wall_left", "wall_right", "wall_rear", "lid", "laser_tube", "m1_mirror", "motor_A", "motor_B", "psu_laser", "hinge_frame_1", "hinge_pin_2"} <= {o.name for o in assembly.frame}
+    assert {
+        "base", "deck", "wall_left", "wall_right", "wall_rear", "lid", "laser_tube", "m1_mirror",
+        "tower_l", "tower_r", "motor_l", "motor_r", "pulley_l", "pulley_r",
+        "pedestal_l", "pedestal_r", "idler_l", "idler_r", "belt_yl", "belt_yr",
+        "psu_laser", "hinge_frame_1", "hinge_pin_2",
+    } <= {o.name for o in assembly.frame}
+    assert {"motor_A", "motor_B", "idler_post_A", "idler_post_B"}.isdisjoint(placed)
 
 
 def test_every_placement_turns_by_a_real_rotation(machine):
@@ -76,7 +86,6 @@ def test_what_is_bought_but_not_modelled_is_listed_once(machine):
     items = assembly.virtuals()
     assert len({pn for pn, *_ in items}) == len(items)
     quantity = {pn: float(q) for pn, _desc, q, _note in items}
-    assert quantity["PUR-BELT6"] == 2  # one belt per Y station
     assert quantity["HWR-FEET"] == 4
     assert quantity["HWR-M5-10"] == 2 * assembly.L.n_brackets  # two screws per corner bracket
 
@@ -97,6 +106,58 @@ def _world(o: Occ, part: Part) -> tuple[tuple, tuple]:
 def _circles(part: Part) -> list[tuple[float, float, float]]:
     """(x, y, diameter) of every circle a part's script draws."""
     return [(*c["params"]["center"], c["params"]["diameter"]) for c in part.script["commands"] if c["command"] == "sketch.circle.center"]
+
+
+def test_drive_pulleys_align_with_the_belts_and_their_clamps(machine):
+    parts, assembly = machine
+    L = assembly.L
+    frame = {o.name: o for o in assembly.frame}
+    gantry = {o.name: o for o in assembly.groups["gantry"]}
+    head = {o.name: o for o in assembly.groups["head"]}
+    for i, side in enumerate("lr"):
+        x = L.x_motor[i]
+        assert frame[f"pulley_{side}"].translate == pytest.approx((x, L.y_m, L.z_belt_y))
+        assert frame[f"idler_{side}"].translate == pytest.approx((x, L.y_fid, L.z_belt_y))
+        lo, hi = _world(frame[f"belt_y{side}"], parts["belt_y"])
+        assert (lo[1], hi[1]) == pytest.approx((L.y_fid - 6.79, L.y_m + 6.79))
+        assert gantry[f"yclamp_{side}"].translate == pytest.approx((x, L.y_g0 + L.clamp_y, L.z_deck))
+    for name in ("x_idler", "x_pulley"):
+        assert gantry[name].translate[1:] == pytest.approx((L.y_g0 + L.belt_line, L.z_belt_x))
+    for sign, side in ((-1, "w"), (1, "e")):
+        occ = head[f"clamp_{side}"]
+        assert occ.translate == pytest.approx((sign * L.head_half, L.y_g0, L.z_belt_x))
+        assert occ.rot == ("X" if sign == -1 else "flipY")
+        lo, hi = _world(occ, parts[occ.part])
+        assert lo[1] < L.y_g0 + L.run_y[0] < hi[1] < L.y_g0 + L.run_y[1] - L.belt_t / 2
+    [slot] = [c["params"] for c in parts["belt_clamp"].script["commands"]
+              if c["command"] == "solid.box" and c["params"]["body_name"].startswith("cut")]
+    sx, sy, sz = slot["corner"]
+    assert sx < -L.clamp_depth and sx + slot["length"] > 0
+    assert sy + slot["width"] / 2 == pytest.approx(L.run_y[0])
+    assert slot["width"] > L.belt_t
+    assert sz + slot["height"] / 2 == pytest.approx(0)
+    assert slot["height"] == pytest.approx(L.belt_width + 0.2)
+    counts = assembly.counts()
+    for name, count, length in (("belt_x", 1, L.belt_length), ("belt_y", 2, L.belt_length_y)):
+        assert counts[name] == count
+        assert parts[name].kind == "purchased"
+        assert f"{length:g} mm" in parts[name].description
+        assert parts[name].part_number not in {pn for pn, *_ in assembly.virtuals()}
+
+
+def test_drive_mounting_holes_match_in_the_prints_and_the_deck(machine):
+    parts, assembly = machine
+    frame = {o.name: o for o in assembly.frame}
+    ox, oy, _ = frame["deck"].translate
+    deck_holes = {(round(x, 4), round(y, 4), d) for x, y, d in _circles(parts["deck_panel"])}
+    for side in "lr":
+        for item, diameter in (("tower", 5.5), ("pedestal", 4.5)):
+            occ = frame[f"{item}_{side}"]
+            x, y, _ = occ.translate
+            cuts = [c["params"] for c in parts[occ.part].script["commands"] if c["command"] == "solid.cylinder"]
+            foot_holes = [c["base"][:2] for c in cuts if c["diameter"] == diameter and c["base"][2] == -1]
+            assert len(foot_holes) == 2
+            assert {(round(x + dx - ox, 4), round(y + dy - oy, 4), diameter) for dx, dy in foot_holes} <= deck_holes
 
 
 def test_the_window_is_a_pane_on_the_inside_of_the_door_clamped_by_four_strips(layout):

@@ -36,7 +36,7 @@ def test_carriage_clears_the_coupler_at_the_top_of_z(layout):
     coupler_bottom = layout.z_beam - 24.0 - 26.0
     assert coupler_bottom - carriage_top >= 2.0 - 1e-9
     for_z = layout.z_lens0 + 19.0 + 2.0 + 25.0 + 1.0 + 6.0 + layout.mount_h + layout.Z
-    assert layout.z_beam == pytest.approx(max(for_z, layout.z_deck + 146.0))
+    assert layout.z_beam == pytest.approx(max(for_z, layout.z_belt_x + 7.0 + 2.0 + 24.0))
     assert layout.z_beam - layout.mount_h - 6.0 == pytest.approx(layout.z_beam - 24.0)  # the mirror's mount stands on the shelf
 
 
@@ -53,7 +53,7 @@ def test_screw_and_rod_reach_through_the_carriage_at_zero(layout):
 def test_machine_is_big_enough_for_what_goes_in_it(layout):
     assert layout.Lx_in >= 2 * (layout.xL + 75.0 + layout.T)
     assert layout.Ly_in >= layout.y_rear + layout.Y / 2 + 80.0
-    assert layout.H_in >= max(layout.z_beam + layout.r + 25.0, layout.z_deck + 194.5)
+    assert layout.H_in >= max(layout.z_beam + layout.r + 25.0, layout.z_xface + 40.0 + 25.0)
     assert layout.Lx_in % 5 == 0 and layout.Ly_in % 5 == 0 and layout.H_in % 5 == 0
     assert layout.Lr_y >= layout.Y + 50.0 and layout.Lr_x >= layout.X + 50.0
 
@@ -68,70 +68,60 @@ def test_y_rails_carry_the_blocks_over_the_whole_travel(layout):
     assert layout.stack_y[1] >= layout.y_g0 + layout.Lr_y / 2 + 5.0 - 1e-9
 
 
-def test_belt_runs_meet_the_motor_pulley(layout):
-    """Each belt turns at the start of its run along the beam on two idlers: one in line with its motor, one a pulley's width inboard and 22 behind.
-
-    The runs back to the motor leave them on the pulley's two tangents, a pulley's width apart,
-    and each idler's 18 mm disc stays clear of the other's run.
-    """
-    r = layout.belt_pitch_r
-    for side, (turn, back) in enumerate(layout.x_idler):
-        sign = 1.0 if side == 0 else -1.0  # inboard
-        assert turn == pytest.approx(layout.x_motor[side])  # the turning idler, in line with the motor
-        assert back - turn == pytest.approx(sign * 2 * r)  # the return idler, a pulley's width inboard of it
-        lanes = (turn - sign * r, back - sign * r)  # the turning idler's outer tangent, the return idler's inner one
-        assert sorted(lanes) == pytest.approx([layout.x_motor[side] - r, layout.x_motor[side] + r])
-        dy = layout.idler_y[1] - layout.idler_y[0]
-        assert math.hypot(back - turn, dy) >= 18.0 + 1.0  # the discs
-        assert dy - r - 3.0 - 9.0 >= 2.0  # the return run, off the return idler, passes the turning idler's disc
-    assert layout.idler_y[0] - 9.0 >= -10.0 + 3.0  # the turning idler's disc stays behind the beam's front face, where M2's bracket stands
-    turn, back = layout.x_idler[0]
-    clamp = -(layout.head_half + layout.clamp_depth)  # the west clamp's outer face at the home pose
-    along = (clamp - turn) + (clamp - back)  # along the beam: west from the clamp to the turning idler, east from the return idler to it
-    across = 2 * (layout.y_m - r) - sum(layout.y_g0 + y for y in layout.idler_y)  # back to the motor, and away from it
-    assert layout.belt_length == pytest.approx(round(along + across + 2 * math.pi * r, 1))  # with a half turn on the pulley, a quarter on each idler
-
-
-def test_the_runs_along_the_beam_stay_apart(layout):
-    """Each belt's two runs along the beam are 22 apart: the front one over the beam's top, the rear one just behind it, with nothing under either."""
+def test_x_belt_and_stations_fit_on_the_beam(layout):
+    west, east = layout.x_motor
+    assert (west - layout.gx0, layout.gx1 - east) == pytest.approx((30.0, 30.0))
+    assert west - layout.mount_half > layout.gx0
+    assert east + layout.mount_half < layout.gx1
+    assert layout.z_belt_x - layout.z_deck == pytest.approx(114.0)
+    assert layout.z_belt_x - layout.belt_width / 2 > layout.z_gt
     front, rear = layout.run_y
-    assert rear - front == pytest.approx(layout.idler_y[1] - layout.idler_y[0])
-    assert front - 3.0 >= -10.0 + 1e-9 and front + 3.0 <= 10.0 + 1e-9  # over the beam
-    assert rear - 3.0 > 10.0 and rear + 3.0 <= layout.post_y[1] + 1e-9  # behind it, over the post
-    assert rear - 3.0 - (layout.idler_y[0] + 9.0) >= 2.0  # the rear run passes the turning idler's disc
+    assert (front, rear) == pytest.approx((-3.1, 9.1))
+    assert rear - front == pytest.approx(2 * layout.belt_pitch_r)
+    assert front - layout.belt_t / 2 > -10.0
+    assert rear + layout.belt_t / 2 < 10.0
+    assert front + layout.belt_t / 2 < layout.x_clamp_back < rear - layout.belt_t / 2
 
 
-def test_head_clears_the_idlers_at_the_ends_of_x(layout):
-    """At X min the belt clamp stops short of the left station's post, at X max the same on the right."""
+def test_head_clears_the_stations_at_the_ends_of_x(layout):
+    west, east = layout.x_motor
     clamp_west = -layout.X / 2 - layout.head_half - layout.clamp_depth
-    assert clamp_west - (layout.x_motor[0] + layout.post_half) >= 5.0
     clamp_east = layout.X / 2 + layout.head_half + layout.clamp_depth
-    assert (layout.x_motor[1] - layout.post_half) - clamp_east >= 5.0
-    assert layout.gx0 <= min(layout.x_idler[0]) - layout.post_half + 1e-9  # under the posts' whole feet
-    assert layout.gx1 >= max(layout.x_idler[1]) + layout.post_half - 1e-9
+    assert clamp_west - (west + layout.mount_half) >= 10.0 - 1e-9
+    assert (east - layout.mount_half) - clamp_east >= 10.0 - 1e-9
+    assert layout.gx0 - (layout.xL + 13.5) >= 1.0  # the Y block's bolts go in from above
+    assert (layout.xR - 13.5) - layout.gx1 >= 1.0
 
 
-def test_gantry_carries_its_joint_plates_and_idlers(layout):
-    assert layout.gx0 - (layout.xL + 13.5) >= 1.0 - 1e-9  # the beam's end stops clear of the Y block on the rail; its bolts go in from above
-    assert (layout.xR - 13.5) - layout.gx1 >= 1.0 - 1e-9
-    assert min(layout.x_idler[0]) - layout.post_half - layout.gx0 >= 5.0  # each post stands clear of the beam's end
-    assert layout.gx1 - (max(layout.x_idler[1]) + layout.post_half) >= 5.0
+def test_y_belts_run_beside_the_end_stacks(layout):
+    assert layout.z_belt_y - layout.z_deck == pytest.approx(47.0)
+    assert layout.z_yblock - (layout.z_belt_y + layout.belt_width / 2) == pytest.approx(3.0)
+    assert layout.y_m == pytest.approx(layout.Y / 2 + 115.0)
+    assert layout.y_fid == pytest.approx(layout.y_g0 - layout.Y / 2 - 60.0)
+    assert (layout.x_motor[0] - layout.xL, layout.xR - layout.x_motor[1]) == pytest.approx((45.0, 45.0))
+    assert layout.y_drive_offset - 32.0 - 10.0 == pytest.approx(3.0)  # tower base to stack
+    plate_under = layout.z_belt_y + layout.motor_lift - layout.motor_plate_t
+    assert plate_under - (layout.z_belt_y + layout.pulley_half_height) == pytest.approx(2.0)
+    assert layout.y_m - 25.0 - (layout.y_g0 + layout.Y / 2 + 25.0) == pytest.approx(15.0)
+    assert layout.y_g0 - layout.Y / 2 - 25.0 - (layout.y_fid + 15.0) == pytest.approx(20.0)
 
 
-def test_m2_bracket_stands_clear_of_the_left_station(layout):
-    """M2's leaf lies on the beam's front face (15..45 from the rail line); the left station's post, beside it, stops 1 mm behind that face."""
-    assert layout.post_y[0] - (-10.0) >= 1.0 - 1e-9
-    assert layout.x_motor[0] - layout.post_half < layout.xL + 45.0 < layout.x_motor[0] + layout.post_half  # the leaf's east edge is beside the post
-    assert layout.idler_y[0] - 4.3 >= layout.post_y[0] + 3.0  # the turning idler's nut pocket keeps 3 mm of wall at the post's front
-
-
-def test_gantry_stops_short_of_the_motor_towers(layout):
-    """At Y rear the idler posts stop short of the motor towers' plates, and the motor bodies clear them in y."""
-    rearmost = layout.y_g0 + layout.Y / 2 + layout.idler_y[1] + 9.0
-    assert layout.y_m - 25.0 - rearmost >= 5.0
-    assert layout.y_m - 21.15 - rearmost >= 2.0
-    front = layout.y_g0 - layout.Y / 2 + layout.post_y[0]
-    assert front - (layout.y_g0 - layout.Lr_y / 2 - 5.0) >= 2.0  # the end stacks too
+def test_belt_cut_lengths_follow_the_pitch_path_at_every_pose(layout):
+    west, east = layout.x_motor
+    idler, motor = layout.y_fid, layout.y_m
+    half_wrap = math.pi * layout.belt_pitch_r
+    depth = layout.clamp_depth
+    for fraction in (-0.5, -0.25, 0.0, 0.25, 0.5):
+        cx = fraction * layout.X
+        left_exit = cx - layout.head_half - depth
+        right_exit = cx + layout.head_half + depth
+        x_path = math.fsum((left_exit - west, east - right_exit, depth, depth, east - west, half_wrap, half_wrap))
+        assert layout.belt_length == round(x_path, 1)
+        cy = layout.y_g0 + fraction * layout.Y + layout.clamp_y
+        front_leg = cy - depth - idler
+        rear_leg = motor - (cy + depth)
+        y_path = math.fsum((front_leg, rear_leg, depth, depth, motor - idler, half_wrap, half_wrap))
+        assert layout.belt_length_y == round(y_path, 1)
 
 
 def test_tube_clears_the_motors_and_the_rear_wall(layout):

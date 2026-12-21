@@ -39,7 +39,7 @@ def built(tmp_path_factory):
 
 
 @needs_cli
-def test_every_part_is_one_closed_solid_of_the_intended_size(built):
+def test_every_part_has_closed_solids_of_the_intended_size(built):
     machine, _ = built
     for name, part in machine.parts.items():
         info = machine.part_info[name]
@@ -48,6 +48,7 @@ def test_every_part_is_one_closed_solid_of_the_intended_size(built):
         assert (machine.dir / "stl" / f"{name}.stl").exists() == part.stl, name
         assert (machine.dir / "dxf" / f"{name}.dxf").exists() == part.dxf, name
         assert info["volume_cm3"] > 0
+        assert info["bodies"] == (2 if name == "belt_y" else 1)
         assert all(abs(a - b) < 0.05 for a, b in zip(info["size_mm"], (part.bbox[1][i] - part.bbox[0][i] for i in range(3)), strict=True)), name
 
 
@@ -92,6 +93,10 @@ def test_every_axis_reaches_its_ends_and_nothing_touches_on_the_way(built):
     assert report["poses"] == 14 and report["sweeps"] == 4
     assert report["interferencing_poses"] == [] and report["sweeps_with_contacts"] == []
     detail = json.loads((machine.folder("reports") / "verification.json").read_text())
+    assert set(detail["excluded_from_checks"]) == {"belt_x", "belt_yl", "belt_yr"}
+    assert summary["summary"]["excluded_from_checks"] == detail["excluded_from_checks"]
+    assert detail["support"]["floating"] == []
+    assert detail["support"]["bodies"] == sum(machine.assembly.counts().values()) - 3
     travel = {(name, joint): value for name, entry in detail["poses"].items() for joint, value in entry.get("travel_mm", {}).items()}
     L = machine.layout
     assert travel[("x_right", "X")] == pytest.approx(L.X / 2) and travel[("x_left", "X")] == pytest.approx(-L.X / 2)

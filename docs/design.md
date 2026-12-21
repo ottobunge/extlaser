@@ -30,7 +30,8 @@ Everything hangs off the deck's height.  Measured from the deck's top surface:
 | 53 .. 59 | joint plates under the gantry beam |
 | 59 .. 99 | the gantry beam (2040 on edge) |
 | 79 | centreline of the X rail on the beam's front face |
-| 114, 124 | belt A and belt B: each Y station's belt runs at its own height |
+| 47 | centre plane of both Y belts beside the end stacks |
+| 114 | centre plane of the X belt over the beam |
 | SH = z_beam - 24 | the head's shelf: its underside; the Z drive hangs below it, the turning mirror's mount stands on it |
 | z_beam - 18 | the shelf's top, the Z motor's face, the mirror mounts' bases |
 | z_beam | the beam's centreline: tube, M1, M2, M3 and the lens at Z top |
@@ -40,53 +41,53 @@ above the lens) and the nut's flange on it (3 mm) must stop 2 mm short of the
 25 mm coupler, which hangs 1 mm under the 6 mm shelf; the turning mirror's
 mount is 6 mm of base and 18 mm to the mirror centre.  So:
 
-    z_beam = max(z_lens0 + 19 + 2 + 25 + 1 + 6 + 18 + z_travel, deck + 146)
-           = max(z_lens0 + 71 + z_travel, deck + 146)
+    z_beam = max(z_lens0 + 19 + 2 + 25 + 1 + 6 + 18 + z_travel, deck + 147)
+           = max(z_lens0 + 71 + z_travel, deck + 147)
 
-with `z_lens0 = z_bed + 50.8` (the lens's focal length).  The second term is
-a floor: a short Z must not pull the beam down into the belts.  M2's bracket
-reaches 24 mm below the beam, and the belts' idlers stand up to deck + 128.5,
-so the floor keeps 3 mm between them.  The walls must clear the taller of
-motor B (194.5 above the deck) and the tube (its top plus 25 mm), rounded up
-to 5 mm; 20 mm rails close the box top and bottom.
+with `z_lens0 = z_bed + 50.8` (the lens's focal length). The floor keeps
+the shelf at least 2 mm above the X belt clamps at short Z travel. The clear
+wall height leaves 25 mm above the X motor body or above the tube, whichever
+is higher, rounded up to 5 mm. The top and bottom rails add 40 mm.
 
-## The Y drive: CoreXY with clamped belts
+## The X and Y drives
 
-Two NEMA17 motors stand on printed towers behind the gantry, each with a GT2
-20T pulley.  Each belt is one height all the way round (no twisting between
-levels): belt A at +114 on the left, belt B at +124 on the right.
+The X belt runs over the gantry beam in one plane. A toothed idler at the
+west end and a NEMA17 with a GT2 pulley at the east end both ride the gantry.
+Their axes are 30 mm from the beam ends and 3 mm behind its centreline, so
+the pitch lines of the straight runs are 3.1 mm forward and 9.1 mm rearward.
+One clamp on each side of the head holds a belt end in the front run. The
+rear run passes behind both clamps. The motor's shaft extends down through
+its mount to the pulley.
 
-Each belt turns at the end of the gantry beam nearest its motor, on two
-toothed idlers that share one printed post.  The run arriving from the head
-along the front of the beam meets the first idler, in line with the motor,
-which turns it by a quarter turn onto the near tangent of the motor pulley.
-The belt goes half round the pulley and leaves on the far tangent, a pulley's
-width (12.2 mm) from where it arrived, and meets the second idler: one
-pulley's width inboard of the first and 22 mm behind it.  That idler turns it
-by a quarter turn onto the rear run along the beam, back to the head.  Both
-ends of the belt clamp into one printed clamp on the head: A's on the head's
-west side, B's on its east side.
+Each Y side has a belt around its rear motor pulley and front idler. The
+motor tower and idler pedestal stand on the deck, on the same line 45 mm
+inboard of the Y rail. The motor is 115 mm behind the bed's rear edge, and
+its slotted tower plate allows it to slide for tensioning. The idler is
+60 mm ahead of the gantry centreline at the front of travel. Both Y belt
+ends are represented in the joint plate clamp 15 mm behind the gantry
+centreline, one in each run, with a 10 mm seating depth. A conventional
+two-pulley belt moves its opposite strands in opposite directions. A single
+rigid clamp gripping both strands needs a revised attachment before the
+physical Y drive can operate.
 
-So the head moving 1 mm away from the left station takes 2 mm of belt on A and
-pays out 2 mm on B, and the gantry moving 1 mm takes 2 mm on both: the usual
-CoreXY, with both idlers of a belt riding the gantry instead of standing at
-the frame's corners.  The belt's length is constant whatever the pose, and is
-printed in the bill of materials.  Sliding the motor back in its tower's
-slotted holes tensions it.
+The Y rails sit 116 mm out from the bed edges. The 2040 beam stops 15 mm
+short of each rail, leaving room above the Y carriage bolts. The X drive
+mounts sit wholly on the beam, and the nearest head clamp clears its mount
+by at least 10 mm throughout travel. Each motor tower base is 3 mm clear of
+its end stack in X.
 
-The two posts are one printed part in two heights (10 and 20 mm, to reach the
-two belt heights), drilled for either end of the beam; each station uses two
-of its six axle positions.  The left one stops 1 mm short of the beam's front
-face, where M2's bracket stands.
+The BOM lists one **1,076.3 mm** X belt and two **888.3 mm** Y belts for the
+default machine. Each open GT2 belt is 6 mm wide and 1.38 mm thick. The cut
+length follows the pitch line around two half-wraps at a 6.1 mm radius
+and along two straight spans. On X the head replaces 46 mm of the front
+span. On Y the cut length includes both full spans. Both lengths include
+the seated ends and are independent of pose.
 
-The Y rails lie `K` = 107 mm out from the bed's edge at each end.  The gantry,
-2040 on edge, stops 15 mm short of each rail: the Y carriage block sits on the
-rail and its bolts go in from above, under the beam.  A station stands 30 mm
-from the beam's end, so its post is wholly on the beam, and 22 mm from it
-inboard is the limit of the post; the head's belt clamp stops 7 mm short of
-that when the lens reaches the bed's edge.  The motor towers' bases (64 wide)
-stand 3 mm clear of the end stacks, and their line is 115 mm behind the bed's
-rear edge, far enough for the towers to clear the posts at Y rear.
+The belt solids approximate the home pose. The two Y cutouts at each
+clamp leave two displayed solids under a single belt occurrence and BOM
+line per cut length. CAD verification runs with the three belt occurrences
+omitted and lists them in `reports/summary.json` and
+`reports/verification.json`.
 
 ## The optics
 
@@ -120,7 +121,7 @@ concave corner:
 * a bottom ring on rubber feet, carrying the base panel;
 * four posts;
 * a mid ring 130 mm up, carrying the deck, with Y members under the end stacks
-  and the motor towers and X members under the tube;
+  and crossmembers under the motor towers and the tube;
 * a top ring under the lid.
 
 Below the deck is the electronics bay (104 mm clear); above it the cutting
@@ -164,7 +165,7 @@ HV end.  If nothing fits the build stops and says so: enlarge the work area.
 | MGN12H carriage | 45.4 long, 27 wide, 13 tall, four M3 x 3.5 holes on a 20 x 20 square about its centre (HIWIN MG series catalogue) | `MGN12H` in `extlaser/parts.py` |
 | MGN12 rail | 12 x 8, mounting holes every 25 mm, 12.5 mm from each end; stock lengths a multiple of 50 | `mgn12_rail()` |
 | NEMA17 | 42.3 square, 40 long, 22 mm pilot, 5 x 24 shaft | `NEMA17` |
-| GT2 20T pulley and toothed idler | 9 wide, flanges 18 across, pitch radius 6.1, 5 mm bore | `GT2_20T` |
+| GT2 20T pulley and toothed idler | 9 wide, flanges 18 across, pitch radius 6.1, 5 mm bore | `Layout` and `gt2_20t()` |
 | Sealed CO2 tube | glass envelope: length and diameter by class (40 W 700 x 50, 50 W 800 x 50, 60 W 1000 x 55, 80 W 1100 x 60, 100 W 1250 x 80, 130 W 1450 x 80, 150 W 1650 x 80) | `TUBE_DEFAULTS` in `extlaser/layout.py` |
 | Laser PSU | envelope by class (50 W: 206 x 135 x 55) | `PSU_ENVELOPES` |
 | Controller | a 153 x 92 x 17 box: BIGTREETECH Octopus V1.1 with a CB1 | `controller()` |
@@ -180,8 +181,9 @@ on it, which is the point of generating the machine.
 
 ## What is simplified or left out
 
-* **Belts** are in the bill of materials by length but have no geometry.
-* **Fasteners** (T-nuts, screws, washers) are counted, not modelled.
+* **Belts** are placed as rigid home-pose models, with the open belt's cut length in the BOM.
+* **Fasteners** are listed in the BOM. The three idler axle screws also have
+  placed geometry.
 * **T-slots** in the extrusion are a simplified profile: a 6.2 mouth and an
   8 mm channel; it stands in for the real T and is narrower than a T-nut.
 * **Wiring, hose, ducting, limit switches, the interlock and the feet** are
@@ -207,14 +209,18 @@ Without the CAD kernel, on six sizes from 150 x 150 x 20 to 1000 x 1000 x 80:
 
 With `solidcraft-cli`:
 
-* every part comes out as one closed solid of the size it was meant to be;
+* each part has the expected number of closed solids and the intended dimensions;
 * the assembly's bill of materials equals the generator's own placements;
 * each axis is driven to each end and moves exactly the travel asked for;
 * each axis is swept through its whole range in 5 or 10 mm steps and the
   door through 95 degrees in 5 degree steps: nothing may touch;
 * at the work envelope's corners, with Z up, and with the door half and fully
   open, no two parts may overlap;
+* the checked bodies form one connected group;
 * the STLs of the printed parts enclose the same volume as their solids.
+
+The default build has 63 distinct parts in 158 placements. Its rigid-body
+verification covers 155 bodies, 14 poses and four sweeps.
 
 A build prints the verdict and exits with status 1 if any check fails;
 `reports/verification.json` holds the detail.

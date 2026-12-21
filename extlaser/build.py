@@ -79,19 +79,24 @@ class Machine:
         design = self.design(part.name)
         cad.run_script(script, label=part.name, outs=outs, save=design)
         bodies = cad.eval_design(design)["bodies"]
-        if len(bodies) != 1:
-            raise RuntimeError(f"{part.name}: modelled as {len(bodies)} bodies, expected one solid")
-        body = bodies[0]
-        size = [round(b - a, 3) for a, b in zip(body["bbox"]["min"], body["bbox"]["max"], strict=True)]
+        if len(bodies) != part.body_count:
+            raise RuntimeError(f"{part.name}: modelled as {len(bodies)} bodies, expected {part.body_count}")
+        lo = [min(body["bbox"]["min"][i] for body in bodies) for i in range(3)]
+        hi = [max(body["bbox"]["max"][i] for body in bodies) for i in range(3)]
+        size = [round(b - a, 3) for a, b in zip(lo, hi, strict=True)]
         if part.bbox:
-            drift = max(abs(a - b) for a, b in zip(body["bbox"]["min"] + body["bbox"]["max"], part.bbox[0] + part.bbox[1], strict=True))
+            drift = max(abs(a - b) for a, b in zip(lo + hi, part.bbox[0] + part.bbox[1], strict=True))
             if drift > BBOX_TOLERANCE:
                 raise RuntimeError(f"{part.name}: bounding box off by {drift:.3f} mm from {part.bbox}")
-        if not body.get("closed", True):
-            raise RuntimeError(f"{part.name}: not a closed solid")
+        if any(not body.get("closed", True) or body["volume_mm3"] <= 0 for body in bodies):
+            raise RuntimeError(f"{part.name}: expected closed solids with positive volume")
         if part.dxf and not (self.dir / "dxf" / f"{part.name}.dxf").exists():
             raise RuntimeError(f"{part.name}: no DXF was written")
-        self.part_info[part.name] = {"size_mm": size, "volume_cm3": round(body["volume_mm3"] / 1000, 2), "mass_g": round(body.get("mass_g", 0.0), 1)}
+        self.part_info[part.name] = {
+            "size_mm": size, "bodies": len(bodies),
+            "volume_cm3": round(sum(body["volume_mm3"] for body in bodies) / 1000, 2),
+            "mass_g": round(sum(body.get("mass_g", 0.0) for body in bodies), 1),
+        }
 
     def build_parts(self, jobs: int = 4) -> None:
         for name in FOLDERS:
@@ -101,15 +106,17 @@ class Machine:
             list(pool.map(self._build_part, parts))
 
     # ------------------------------------------------------------------ subassemblies and the assembly
-    def subassembly_script(self, name: str) -> dict:
+    def subassembly_script(self, name: str, omit: tuple[str, ...] = ()) -> dict:
         commands = []
         for occ in self.assembly.groups[name]:
+            if occ.name in omit:
+                continue
             commands.append(_insert(occ.part, occ.name, occ.translate, occ.rot))
             commands.append(_ground(occ.name))
         return {"title": f"sub_{name}", "commands": commands}
 
-    def assembly_script(self, omit: tuple[str, ...] = ()) -> dict:
-        """The main assembly's commands; `omit` leaves placements out (a picture with the lid off, say)."""
+    def assembly_script(self, omit: tuple[str, ...] = (), *, gantry: str = "sub_gantry", reports: bool = True) -> dict:
+        """Assemble from saved parts and groups, optionally omitting frame occurrences."""
         cmds = []
         for occ in self.assembly.frame:
             if occ.name in omit:
@@ -117,11 +124,14 @@ class Machine:
             cmds.append(_insert(occ.part, occ.name, occ.translate, occ.rot))
             cmds.append(_ground(occ.name))
         for name, pn, desc in SUBS:
-            cmds.append({"command": "component.insert_design", "params": {"path": f"../designs/sub_{name}.design.json", "name": name, "structure": True}})
+            source = gantry if name == "gantry" else f"sub_{name}"
+            cmds.append({"command": "component.insert_design", "params": {"path": f"../designs/{source}.design.json", "name": name, "structure": True}})
             cmds.append({"command": "component.metadata.set", "params": {"component": name, "part_number": pn, "description": desc}})
         for j in self.assembly.joints():
             frame = {"point": list(j["point"]), "z": list(j["z"]), "x": list(j["x"])}
             cmds.append({"command": "joint.create", "params": {"type": j["type"], "name": j["name"], "flip": True, "a": {"occurrence": j["a"], **frame}, "b": {"occurrence": j["b"], **frame}, "limits": j["limits"]}})
+        if not reports:
+            return {"title": self.id, "commands": cmds}
         for pn, desc, qty, _note in self.assembly.virtuals():
             cmds.append({"command": "component.create", "params": {"name": pn, "virtual": True, "bom_quantity": qty, "activate": False}})
             cmds.append({"command": "component.metadata.set", "params": {"component": pn, "part_number": pn, "description": desc, "bom_type": "purchased"}})
@@ -186,12 +196,12 @@ class Machine:
         from .report import (
             write_reports,  # imported here: report imports build for machine_id
         )
-        from .verify import verify
+        from .verify import verify as verify_machine
 
         self.build_parts(jobs)
         self.build_assembly()
         summary: dict = {"machine": self.id, "cad": cad.version()}
-        verification = verify(self) if verify else None
+        verification = verify_machine(self) if verify else None
         shots = None
         if renders:
             from .renders import render

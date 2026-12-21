@@ -37,7 +37,7 @@ def show(args: argparse.Namespace) -> int:
     counts = assembly.counts()
     print(f"{layout.X:g} x {layout.Y:g} x {layout.Z:g} mm work area, {spec.tube_power} W tube ({layout.T:g} x {layout.D:g} mm)")
     print(f"envelope {layout.Lx_o:g} x {layout.Ly_o:g} x {layout.H:g} mm; clear inside {layout.Lx_in:g} x {layout.Ly_in:g} x {layout.H_in:g}")
-    print(f"bed surface {layout.z_bed:g} mm, beam {layout.z_beam:g} mm, belt length {layout.belt_length:g} mm")
+    print(f"bed surface {layout.z_bed:g} mm, beam {layout.z_beam:g} mm, belt lengths {layout.belt_length:g} / {layout.belt_length_y:g} mm")
     ex = layout.summary()["extrusion_metres"]
     print(f"{len(layout.members)} extrusion members ({ex['2020']:.2f} m of 2020, {ex['2040']:.2f} m of 2040), {len(layout.brackets)} corner brackets, {len(parts)} distinct parts, {sum(counts.values())} placements")
     win = layout.window()

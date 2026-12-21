@@ -2,7 +2,7 @@
 
 A parametric CO2 laser cutter, generated as a [SolidCraft](https://github.com/tangency-labs/solidcraft) assembly.
 
-You give it three travels and a tube class. It derives every other dimension, models every part, places all of them, drives the axes through their travel to prove that nothing collides and nothing is left hanging, and writes the assembly, the parts and the paperwork.
+You give it three travels and a tube class. The generator derives the machine dimensions, places the CAD parts, checks rigid-part clearance through the travel, and writes the assembly, parts and bill of materials.
 
 ![The default machine, 400 x 300 x 50 mm with a 50 W tube: lid off and door down](docs/renders/open.png)
 
@@ -14,7 +14,7 @@ task build            # build/lc400x300x50-50w/
 task build -- --x 600 --y 400 --z 80 --power 80
 ```
 
-**This is a model, not a built machine.** It has been drawn and checked in a CAD kernel; no part of it has been cut, printed, wired or fired yet. Measure what you can actually buy before cutting anything (see [the parts it assumes](docs/design.md#the-bought-in-parts-it-assumes)).
+**CAD prototype.** The current Y belt attachment needs revision before fabrication. See the [drive geometry](docs/design.md#the-x-and-y-drives) and [the bought-in parts it assumes](docs/design.md#the-bought-in-parts-it-assumes).
 
 ## Inputs
 
@@ -49,11 +49,11 @@ build/lc400x300x50-50w/
 ## How the machine is arranged
 
 * **Frame**: 2020 and 2040 aluminium extrusion with inside corner brackets, the way Voron printers are built, so every panel is a flat plywood sheet with holes on the slot lines and no folds. The front wall is the door, on a lift-off hinge, with a window over the bed: a 3 mm acrylic pane held on the door's inside by plywood strips.
-* **Motion**: CoreXY. Two NEMA17 motors on printed towers behind the gantry, GT2 belts with the toothed idlers on printed posts at the ends of the gantry beam, MGN12 rails and carriage blocks. Focus (Z) is a NEMA17 on a T8 lead screw with a guide rod.
+* **Motion**. One GT2 belt rides the gantry for X, with both ends clamped to the head in its front run. Each Y belt runs beside its rail between a rear motor tower and a front idler pedestal on the deck. Both ends are represented in a clamp under the moving joint plate. The default cut lengths are 1,076.3 mm for X and 888.3 mm for each Y belt. Focus (Z) uses a NEMA17, a T8 lead screw and a guide rod.
 * **Optics**: the tube along the rear wall on printed cradles, three 20 mm silicon mirrors on printed mounts (fixed, on the gantry, on the head), a lens tube and an air nozzle.
-* **Electronics**: a BIGTREETECH Octopus (CB1) running Klipper's `corexy` kinematics with a laser tool, a 24 V PSU, the laser PSU, all in a bay under the deck.
+* **Electronics**. A BIGTREETECH Octopus (CB1), a 24 V PSU and the laser PSU sit in a bay under the deck.
 
-[docs/design.md](docs/design.md) explains every derived number, what is simplified, and how the result is checked.
+The default assembly places 63 distinct parts in 158 occurrences, including the three belts and their idler axle screws. The BOM also lists hardware and equipment such as T-nuts, wiring and the chiller. [Design notes](docs/design.md)
 
 ## How it is checked
 
@@ -61,7 +61,7 @@ build/lc400x300x50-50w/
 
 `task test:all` (or `task build`, which verifies by default) also builds with `solidcraft-cli` and fails the build unless:
 
-* every part comes out as one closed solid of the size it was meant to be;
+* every part has the expected number of closed solids and the intended dimensions;
 * the assembly's bill of materials equals the generator's own placements;
 * each axis moves exactly the travel asked for;
 * nothing touches while each axis is swept through its whole range and the door through 95 degrees;
@@ -69,7 +69,7 @@ build/lc400x300x50-50w/
 * the machine is one connected thing: no part floats free of the rest (parts within 0.6 mm of each other count as touching);
 * every picture holds its whole machine: the camera is worked out from what the kernel measures, and the picture's own pixels are read back to confirm nothing ran off an edge.
 
-The verdict is printed, and the detail is in `reports/verification.json`.  For the default machine that file currently reads: 14 poses without interference, four sweeps without contact (X at 41 positions, Y at 31, Z at 11, the door at 20), and 147 bodies in one connected group.
+For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 155 checked bodies form one connected group. The three belts are rigid home-pose representations and are excluded from the motion and support checks. `reports/summary.json` lists those exclusions.
 
 `task test:all` runs the same build on a 150 x 150 x 20 mm machine and checks its ten pictures too.
 

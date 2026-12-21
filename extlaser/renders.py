@@ -44,8 +44,7 @@ def render(m: Machine, width: int = 1600, height: int = 1100) -> list[dict]:
     shot("front", design, "shut, from the front", whole, FRONT)
     # A display model for looking inside: the same assembly without its lid.
     script = m.folder("scripts") / "display.json"
-    shown = m.assembly_script(omit=("lid",))  # a picture only: it writes no bill of materials
-    shown["commands"] = [c for c in shown["commands"] if c["command"] not in ("assembly.bom", "assembly.mass_properties", "inspect.free_occurrences")]
+    shown = m.assembly_script(omit=("lid",), reports=False)
     script.write_text(json.dumps(shown))
     display = m.folder("designs") / "display.design.json"
     cad.run_script(script, label="display", save=display, inp=None)
