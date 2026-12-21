@@ -10,7 +10,7 @@ import math
 from dataclasses import dataclass
 
 from .dsl import ROT, Script
-from .layout import AZ15, BRACKET, FOOT, KW12, METER, STOP_CAM, Layout
+from .layout import AZ15, BRACKET, FOOT, KW12, METER, RAIL_BLOCK_LENGTH, STOP_CAM, Layout
 
 # Colours (appearance.assign takes "#rrggbb").
 PLY = "#d9b98a"
@@ -28,7 +28,7 @@ BLACK = "#30343a"
 # figures are the MG series catalogue's: the MGN12H carriage is 45.4 long, 27
 # wide, 13 tall, with four M3 x 3.5 holes on a 20 x 20 square about its centre;
 # the MGN12 rail is 12 wide, 8 tall, drilled every 25 mm.
-MGN12H = {"length": 45.4, "across": 27.0, "height": 13.0, "pitch": 20.0, "bolt_across": 20.0}
+MGN12H = {"length": RAIL_BLOCK_LENGTH, "across": 27.0, "height": 13.0, "pitch": 20.0, "bolt_across": 20.0}
 NEMA17 = {"size": 42.3, "length": 40.0, "pilot": 22.0, "shaft": 5.0, "shaft_len": 24.0}
 T8_NUT = {"body": 10.2, "flange": 18.0}
 PLA = "PLA/PETG"
@@ -476,7 +476,7 @@ def xy_joint_plate(L: Layout) -> Part:
     s = Script("XY joint plate")
     front = L.xy_plate_front
     s.box("plate", (-40, front, 0), (100, -2 * front, 6))
-    d, w = STOP_CAM["depth"], STOP_CAM["width"]
+    d, w = L.endstop("y")["cam_depth"], STOP_CAM["width"]
     s.box("home_ramp", (-w / 2, -2 * d, -2 * d), (w, 4 * d, 2 * d))
     s.move("home_ramp", (1, 0, 0), -45, translate=(L.endstop("y")["cam_at"], front + d / 2, d / 2))
     s.add("solid.combine", target="plate", tools=["home_ramp"], operation="cut")
@@ -508,7 +508,7 @@ def belt_clamp(L: Layout) -> Part:
     s.box("block", (-depth, front, -7), (depth, back - front, 14))
     s.box("foot", (0, front, -7), (20, 6, 14))
     s.join("block", ["foot"])
-    d = STOP_CAM["depth"]
+    d = L.endstop("x")["cam_depth"]
     s.box("home_ramp", (-2 * d, -2 * d, -8), (4 * d, 2 * d, 16))
     s.move("home_ramp", (0, 0, 1), -45, translate=(-depth + d / 2, front + d / 2, 0))
     s.add("solid.combine", target="block", tools=["home_ramp"], operation="cut")
@@ -675,7 +675,7 @@ def lens_carriage(L: Layout) -> Part:
     s = Script("Lens carriage")
     half, top = L.carriage_half, L.carriage_top
     s.box("carriage", (-half, -56, -4), (2 * half, 76, top + 4))
-    d, w = STOP_CAM["depth"], STOP_CAM["width"]
+    d, w = L.endstop("z")["cam_depth"], STOP_CAM["width"]
     s.box("home_ramp", (0, -w / 2, -2 * d), (2 * d, w, 4 * d))
     s.move("home_ramp", (0, 1, 0), -45, translate=(half - d / 2, L.endstop("z")["cam_at"], top - d / 2))
     s.add("solid.combine", target="carriage", tools=["home_ramp"], operation="cut")
@@ -780,7 +780,7 @@ def panel_holder() -> Part:
     return _printed("panel_holder", "Panel holder", "PRN-HOLDER", "Panel holder (tube guard foot)", s, "holder", bbox=((-20.0, -8.0, 0.0), (20.0, 8.0, 20.0)))
 
 
-def kw12_switch() -> Part:
+def kw12_switch(piece: str = "switch") -> Part:
     """Local X points towards the roller and local Z away from the terminals."""
     m = KW12
     length, width, height = m["size"]
@@ -789,19 +789,26 @@ def kw12_switch() -> Part:
     r = m["roller_d"] / 2
     lw, lt = m["lever_w"], m["lever_t"]
     s = Script("KW12-3 home switch")
-    s.box("housing", (0, -width / 2, 0), (length, width, height))
-    for x in m["holes"]:
-        s.cut_cyl("housing", (x, -width / 2 - 1, m["hole_z"]), width + 2, m["hole_d"], axis="Y")
-    pins = []
-    for i, x in enumerate(m["pins"]):
-        pin = f"pin_{i}"
-        s.box(pin, (x - pin_w / 2, -pin_t / 2, -pin_h), (pin_w, pin_t, pin_h))
-        pins.append(pin)
+    if piece != "lever":
+        s.box("housing", (0, -width / 2, 0), (length, width, height))
+        for x in m["holes"]:
+            s.cut_cyl("housing", (x, -width / 2 - 1, m["hole_z"]), width + 2, m["hole_d"], axis="Y")
+        pins = []
+        for i, x in enumerate(m["pins"]):
+            pin = f"pin_{i}"
+            s.box(pin, (x - pin_w / 2, -pin_t / 2, -pin_h), (pin_w, pin_t, pin_h))
+            pins.append(pin)
+        if piece == "housing":
+            s.join("housing", pins)
+            return _part("kw12_housing", s.title, "purchased", "PUR-KW12-3", s.title, s, "housing", BLACK)
     start = m["lever_start"]
     s.box("pivot", (start, -lw / 2, height), (2, lw, 1))
     s.box("lever", (start, -lw / 2, height + 1), (rx - start + lt, lw, lt))
     s.box("roller_fork", (rx - lt, -lw / 2, height + 1 + lt), (2 * lt, lw, rz - height - 1 - lt))
     s.cyl("roller", (rx, -lw / 2, rz), lw, 2 * r, axis="Y")
+    if piece == "lever":
+        s.join("pivot", ["lever", "roller_fork", "roller"])
+        return _part("kw12_lever", s.title, "purchased", "PUR-KW12-3", s.title, s, "pivot", STEEL)
     s.join("housing", [*pins, "pivot", "lever", "roller_fork", "roller"])
     return _part("kw12_switch", "KW12-3 home switch", "purchased", "PUR-KW12-3",
                  "KW12-3 SPDT microswitch with straight roller lever", s, "housing", BLACK,
@@ -1234,7 +1241,7 @@ def panels(L: Layout) -> list[Part]:
             holes.append((x + ox, y - oy, 20.0))
     for x, y in ((Li / 2 - 60.0, L.y_m - 60.0), (L.xL + 70.0, L.y_m - 70.0), (0.0, L.y_m + 40.0)):  # cable grommets
         holes.append((x + ox, y - oy, 30.0))
-    cx, cy = X / 2 + 4.0, Y / 2 + 38.0  # the bed opening
+    cx, cy = L.deck_open_half
     out.append(panel("deck_panel", "Deck panel", "PNL-DECK", "Deck panel: floor of the cutting chamber, with the bed opening", bw, bh, holes=holes, notches=[*corners, (-cx + ox, -cy - oy, cx + ox, cy - oy)], t=t, material=f"{t:g} mm plywood"))
 
     # The static fascia is flush with the door and covers the left post.

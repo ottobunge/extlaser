@@ -8,7 +8,7 @@ from extlaser.assembly import SUBS, Assembly, Occ, rotation
 from extlaser.boxes import frame_boxes, overlaps
 from extlaser.build import machine_id
 from extlaser.dsl import ROT
-from extlaser.layout import AZ15, FOOT, METER, STOP_CAM, Spec
+from extlaser.layout import AZ15, FOOT, LEVER_TRAVEL_MM, METER, ROLLER_INSET, STOP_CAM, Spec
 from extlaser.parts import Part, all_parts
 
 
@@ -130,6 +130,7 @@ def test_home_switch_reaches_its_striker_without_a_body_collision(machine, axis,
     centre = tuple(origin + sum(p * a for p, a in zip(local, row, strict=True))
                    for origin, row in zip(switch.translate, zip(*axes, strict=True), strict=True))
     radius = roller["diameter"] / 2
+    assert ROLLER_INSET + radius == LEVER_TRAVEL_MM
     limits = assembly.joints()[{"y": 0, "x": 1, "z": 2}[axis]]["limits"][0]
     home_end, other_end = limits if axis != "z" else limits[::-1]
     occ = groups[striker_group][striker]
@@ -142,8 +143,8 @@ def test_home_switch_reaches_its_striker_without_a_body_collision(machine, axis,
             axial, normal = hi[travel] + pos - centre[travel], hi[press] - centre[press]
         else:
             axial, normal = centre[travel] - lo[travel] - pos, centre[press] - lo[press]
-        assert normal == pytest.approx(STOP_CAM["roller_inset"], abs=0.00006)
-        return (STOP_CAM["depth"] - axial - normal) / math.sqrt(2) - radius
+        assert normal == pytest.approx(ROLLER_INSET, abs=0.00006)
+        return (mount["cam_depth"] - axial - normal) / math.sqrt(2) - radius
 
     assert roller_gap(home_end) == pytest.approx(STOP_CAM["free_gap"], abs=0.00006)
     assert roller_gap(home_end + math.copysign(1, other_end - home_end)) > 0.6

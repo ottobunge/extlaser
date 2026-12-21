@@ -41,7 +41,7 @@ def frame_boxes(L: Layout, with_moving: bool = False) -> list[tuple[str, tuple, 
     Li, Lo, H, t = L.Lx_in, L.Lx_o, L.H, L.panel_t
     yf, yr = L.y_front, L.y_rear
     boxes.append(_box("base", ((-(Li / 2 + 6), yf - 6, L.z_base), (Li / 2 + 6, yr + 6, L.z_base + t))))
-    cx, cy = L.X / 2 + 4.0, L.Y / 2 + 38.0  # the deck: four strips around the bed opening
+    cx, cy = L.deck_open_half
     z0, z1 = L.z_deck - t, L.z_deck
     for name, lo, hi in (
         ("deck_w", (-(Li / 2 + 6), yf - 6, z0), (-cx, yr + 6, z1)),

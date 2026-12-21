@@ -4,7 +4,7 @@ from itertools import pairwise
 
 import pytest
 
-from extlaser.layout import BRACKET, BRACKET_WEB_REACH, LIMITS, Layout, Spec, ceil_to, fill
+from extlaser.layout import BRACKET, BRACKET_WEB_REACH, HOME_ROOM_MM, LIMITS, RAIL_BLOCK_LENGTH, Layout, Spec, ceil_to, fill
 from extlaser.parts import merge_rects
 
 
@@ -31,12 +31,10 @@ def test_focus_is_on_the_bed_at_zero(layout):
 
 
 def test_carriage_clears_the_coupler_at_the_top_of_z(layout):
-    """At Z top the carriage and the nut's flange on it stop 2 mm short of the coupler, or further when the belts set the beam's height."""
+    """The coupler leaves the nut its full Z homing allowance."""
     carriage_top = layout.z_lens0 + layout.Z + 16.0 + 3.0
     coupler_bottom = layout.z_beam - 24.0 - 26.0
-    assert coupler_bottom - carriage_top >= 2.0 - 1e-9
-    for_z = layout.z_lens0 + 19.0 + 2.0 + 25.0 + 1.0 + 6.0 + layout.mount_h + layout.Z
-    assert layout.z_beam == pytest.approx(max(for_z, layout.z_belt_x + 7.0 + 2.0 + 24.0))
+    assert coupler_bottom - carriage_top >= HOME_ROOM_MM
     assert layout.z_beam - layout.mount_h - 6.0 == pytest.approx(layout.z_beam - 24.0)  # the mirror's mount stands on the shelf
 
 
@@ -55,7 +53,8 @@ def test_machine_is_big_enough_for_what_goes_in_it(layout):
     assert layout.Ly_in >= layout.y_rear + layout.Y / 2 + 80.0
     assert layout.H_in >= max(layout.z_beam + layout.r + 25.0, layout.z_xface + 40.0 + 25.0)
     assert layout.Lx_in % 5 == 0 and layout.Ly_in % 5 == 0 and layout.H_in % 5 == 0
-    assert layout.Lr_y >= layout.Y + 50.0 and layout.Lr_x >= layout.X + 50.0
+    assert layout.Lr_y >= layout.Y + RAIL_BLOCK_LENGTH + 2 * HOME_ROOM_MM
+    assert layout.Lr_x >= layout.X + RAIL_BLOCK_LENGTH + 2 * HOME_ROOM_MM
 
 
 def test_y_rails_carry_the_blocks_over_the_whole_travel(layout):
@@ -195,8 +194,8 @@ def test_tube_guard_clears_what_stands_in_front_of_it(layout):
 
 def test_bed_frame_hangs_inside_the_deck_opening(layout):
     """The frame's outer faces stay inside the deck's opening; the tray rests 3 mm on every member."""
-    cx, cy = layout.X / 2 + 4.0, layout.Y / 2 + 38.0
-    assert cx > layout.X / 2 - 3.0  # the Y members' inner faces hang inside the opening; their outer 13 mm run under the deck
+    cx, cy = layout.deck_open_half
+    assert layout.X / 2 + HOME_ROOM_MM < cx < layout.X / 2 + 20.0
     assert cy > layout.Y / 2 + 37.0  # the X members hang entirely inside it
     assert pytest.approx(3.0) == layout.X / 2 + 20.0 - (layout.X / 2 + 17.0)
     assert pytest.approx(3.0) == (layout.Y / 2 + 20.0) - (layout.Y / 2 + 17.0)

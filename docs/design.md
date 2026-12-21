@@ -37,12 +37,12 @@ Everything hangs off the deck's height.  Measured from the deck's top surface:
 | z_beam | the beam's centreline: tube, M1, M2, M3 and the lens at Z top |
 
 The beam height follows from the Z travel.  At Z top the lens carriage (16 mm
-above the lens) and the nut's flange on it (3 mm) must stop 2 mm short of the
+above the lens) and the nut's flange on it (3 mm) stop at least 10 mm short of the
 25 mm coupler, which hangs 1 mm under the 6 mm shelf; the turning mirror's
 mount is 6 mm of base and 18 mm to the mirror centre.  So:
 
-    z_beam = max(z_lens0 + 19 + 2 + 25 + 1 + 6 + 18 + z_travel, deck + 147)
-           = max(z_lens0 + 71 + z_travel, deck + 147)
+    z_beam = max(z_lens0 + 19 + 10.5 + 25 + 1 + 6 + 18 + z_travel, deck + 147)
+           = max(z_lens0 + 79.5 + z_travel, deck + 147)
 
 with `z_lens0 = z_bed + 50.8` (the lens's focal length). The floor keeps
 the shelf at least 2 mm above the X belt clamps at short Z travel. The clear
@@ -169,7 +169,7 @@ and fit a flat washer and thin M8 nut from the bay. Each stud is 11.5 mm
 from the inner face of its side rail and 31.5 mm inboard of the end rail's
 inner face. Those offsets clear the corner brackets and leave room for a
 socket. The frame underside stays at CAD Z = 0 and the four floor faces
-are at Z = −15 mm. The default nominal envelope is 1160 × 625 × 425 mm.
+are at Z = −15 mm. The default nominal envelope is 1160 × 625 × 435 mm.
 Place the front of the frame near the bench edge if opening the door to
 95°, where the far edge can swing below the feet.
 [Foot dimensions](https://www.barnwell.co.uk/products/machinery-feet)
@@ -182,16 +182,29 @@ Place the front of the frame near the bench edge if opening the door to
 | Y | Through-bolted to the deck forward of the left joint plate and outboard of the left Y rail. | The front lower edge of the left joint plate meets the roller at `y_front`. |
 | Z | Screwed to the underside of the head shelf at the right side of the Z stage. The roller points down and in toward the carriage. | The top right edge of the lens carriage reaches the roller at `z_top`. |
 
-Use the switches for homing and set the travel limits in the controller.
-Each striker has a 45° lead-in that depresses the roller as it approaches.
-The model shows the straight, free lever 0.12 mm from the lead-in at the
-nominal home pose. Set the X switch by sliding its bracket along the beam
-slot, and the Y and Z switches along their bracket slots. Verify the operating
-point and lever overtravel before enabling automatic homing. The housing,
-hole pattern and terminal pitch follow the KW12-3
-drawing. Lever height, roller diameter and terminal thickness are estimated
-from the drawing. Verify the switch variant before printing mounts.
-[Switch drawing](https://www.sirius-pcb.com/en/product/i3675/Subminiature-Microswitch-with-Hinge-roller-lever-KW12-3-5A-125V-3A-250V.html)
+The striker meets the free roller at the nominal home position. A 45° lead-in
+depresses the roller through 6 mm, then a straight section holds that lift.
+The estimated switch closure lies within that 6 mm of lever movement, based
+on the Omron D2F roller lever data. The build checks that every homing end
+has at least 10 mm of additional axis travel before any other rigid contact.
+The X and Y guides support the full carriage blocks through that allowance.
+The deck opening also clears the nozzle through X homing with Z down. The
+far ends have no switch input, so the controller's software travel limits
+provide the only commanded stop there.
+[KW12-3 drawing](https://www.sirius-pcb.com/en/product/i3675/Subminiature-Microswitch-with-Hinge-roller-lever-KW12-3-5A-125V-3A-250V.html) · [Omron D2F data](https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf)
+
+The room check in `reports/verification.json` sweeps each joint outward from
+both limits, including its attached moving groups. The model splits the
+housing and free lever for this check, so the striker can pass its own
+lever while the housing and bracket stay in the check. Existing sliding
+contacts may continue at their starting depth. The reported room is the
+last clear travel on the CAD sweep, refined to 0.02 mm at the first new contact.
+
+| Default axis | Home room | First contact | Far room | First contact |
+| --- | ---: | --- | ---: | --- |
+| X | 10.77 mm | Head carrier and free X lever | 10.16 mm | East clamp and motor mount |
+| Y | 29.84 mm | Door window and Z motor | 14.98 mm | Left joint plate and motor tower |
+| Z | 10.48 mm | Lead-screw nut and coupler | 2.98 mm | Nozzle and honeycomb |
 
 The door's latch edge is above the window, opposite the bottom hinges.
 The AZ15 ZVK-M16 body mounts on a wedge under the fixed front top rail,

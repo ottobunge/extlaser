@@ -49,7 +49,11 @@ KW12 = {
     "lever_start": 3.0, "lever_w": 3.7, "lever_t": 0.8,
     "roller": (19.65, 17.5), "roller_d": 5.0,
 }
-STOP_CAM = {"depth": 4.5, "width": 10.0, "roller_inset": 0.8, "free_gap": 0.12, "adjust": 3.0}
+HOME_ROOM_MM = 10.0
+LEVER_TRAVEL_MM = 6.0  # estimated from the operating travel of comparable lever switches
+STOP_CAM = {"depth": 7.5, "x_depth": 5.75, "width": 10.0, "free_gap": 0.005, "adjust": 3.0}
+ROLLER_INSET = LEVER_TRAVEL_MM - KW12["roller_d"] / 2
+RAIL_BLOCK_LENGTH = 45.4
 AZ15 = {
     "width": 52.0, "length": 75.0, "height": 30.0, "slot_from_top": 8.0,
     "mount_x": 20.0, "mount_y": 26.0, "hole_d": 5.5,
@@ -196,16 +200,19 @@ class Layout:
         # The bed and the lens.  Z = 0 puts the focal point on the bed's surface,
         # with the nozzle tip 3 mm above it; Z lifts the lens from there.
         self.z_bed = zd - 11.0  # top of the honeycomb bed: a shallow well in the deck
+        self.deck_open_half = (X / 2 + HOME_ROOM_MM + 6.0, Y / 2 + 38.0)
         self.z_bf = self.z_bed - 11.5  # top of the bed frame (10 honeycomb + 1.5 tray)
         self.z_lens0 = self.z_bed + FOCAL  # lens centre at Z = 0
         self.mount_h = 18.0  # mirror centre above the mount base underside
         # Beam height: at Z top the lens carriage (16 + 3 for the nut's flange)
-        # stops 2 mm short of the 25 mm coupler under the 6 mm shelf, on which
+        # leaves homing room below the 25 mm coupler under the 6 mm shelf, on which
         # the turning mirror's mount stands (6 + 18 to the mirror centre).  A
         # short Z must not pull the shelf down into the X drive: its underside
         # stays 2 mm above the head's belt clamps (belt + 7), which leaves the
         # carriage plate 5 mm above their top screws.
-        self.z_beam = max(self.z_lens0 + 19.0 + 2.0 + 25.0 + 1.0 + 6.0 + self.mount_h + Z, self.z_belt_x + 7.0 + 2.0 + 24.0)
+        coupler_room = HOME_ROOM_MM + 0.5  # margin for the collision sweep and the assembled parts
+        self.z_beam = max(self.z_lens0 + 19.0 + coupler_room + 25.0 + 1.0 + 6.0 + self.mount_h + Z,
+                          self.z_belt_x + 7.0 + 2.0 + 24.0)
         self.shelf = self.z_beam - 24.0 - zd  # the head's shelf: underside, above the deck
         self.H_in = ceil_to(max(self.z_xface + 40.0 + 25.0, self.z_beam + r + 25.0), 5.0)  # clear height inside the walls: 25 over the X motor, or over the tube
         self.H = self.H_in + 40.0  # overall: bottom and top rails
@@ -237,8 +244,8 @@ class Layout:
         self.carriage_half = 22.0
         self.carriage_top = 16.0  # above the lens centre
         self.mount_half = 28.0  # the X motor mount's half width, about the motor's line
-        self.x_idler_mount_half = self.mount_half - 2.0  # keeps the west mount on the beam at full tension
-        self.x_idler_mount_holes = (-18.5, 18.5)  # nominal screw centres on the beam's T-slot
+        self.x_idler_mount_half = self.mount_half - 4.0  # clears the clamp with the idler fully inboard
+        self.x_idler_mount_holes = (-16.5, 16.5)  # nominal screw centres on the beam's T-slot
         # The beam stops `inset` short of the rail line: the Y block sits on the
         # rail and its bolts go in from above, under the beam.  A station stands
         # 30 from the beam's end, so that its mount is wholly on the beam and
@@ -264,7 +271,8 @@ class Layout:
         self.door_gap = 2.0
         self.door_x0 = -self.Lx_o / 2 + self.fascia_w + self.door_gap
         self.door_w = self.Lx_o / 2 - self.door_x0
-        self.Lr_x = ceil_to(X + 50.0, 50.0)  # X rail length (stock multiples of 50)
+        rail_allowance = RAIL_BLOCK_LENGTH + 2 * HOME_ROOM_MM
+        self.Lr_x = ceil_to(X + rail_allowance, 50.0)  # keep the carriage on the rail beyond software travel
         self.x_out = self.xL + 50.0  # tube output end (west)
         self.x_hv = self.x_out + T  # tube HV end (east)
         self.cradles = (self.x_out + 70.0, self.x_hv - 70.0)
@@ -282,7 +290,7 @@ class Layout:
         self.y_front = self.y_rear - self.Ly_in  # inner face of the front wall
         self.Ly_o = self.Ly_in + 40.0
         self.yc = (self.y_front + self.y_rear) / 2
-        self.Lr_y = ceil_to(Y + 50.0, 50.0)
+        self.Lr_y = ceil_to(Y + rail_allowance, 50.0)
         ys0 = min(-Y / 2 - 35.0, self.y_g0 - self.Lr_y / 2 - 5.0)
         ys1 = max(Y / 2 + 78.0, self.y_g0 + self.Lr_y / 2 + 5.0)  # 19 mm short of the motor towers' bases
         self.stack_y = (ys0, ys1)
@@ -460,8 +468,9 @@ class Layout:
         """
         rx, rz = KW12["roller"]
         cam = STOP_CAM
-        inset = cam["roller_inset"]
-        reach = rx - cam["depth"] + math.sqrt(2) * (KW12["roller_d"] / 2 + cam["free_gap"]) + inset
+        inset = ROLLER_INSET
+        depth = cam["x_depth"] if axis == "x" else cam["depth"]
+        reach = rx - depth + math.sqrt(2) * (KW12["roller_d"] / 2 + cam["free_gap"]) + inset
         w = KW12["size"][1]
         if axis == "x":
             x = -self.X / 2 - self.head_half - self.clamp_depth - reach
@@ -474,7 +483,7 @@ class Layout:
             boxes = [((slot_x - x - 3, -w / 2, -base_t - w / 2), (6, slot_y - y + 5 + w / 2, base_t)),
                      ((2, -w / 2 - 1, -base_t - w / 2), (17, w + 2, base_t))]
             return {"origin": (x, y, z), "rot": ((1, 0, 0), (0, 0, -1), (0, 1, 0)),
-                    "boxes": boxes, "mount": [(slot_x, slot_y, self.z_gt)], "mount_d": 3.4}
+                    "boxes": boxes, "mount": [(slot_x, slot_y, self.z_gt)], "mount_d": 3.4, "cam_depth": depth}
         if axis == "y":
             x = self.xL - 27.0
             y = self.y_g0 - self.Y / 2 + self.xy_plate_front - reach
@@ -483,7 +492,7 @@ class Layout:
                      ((w / 2, 2, self.z_deck - z), (5, 18, z - self.z_deck + 7))]
             return {"origin": (x, y, z), "rot": "Y", "boxes": boxes,
                     "mount": [(x + dx, y + 10, self.z_deck) for dx in (-12.5, 12.5)], "mount_d": 4.5,
-                    "cam_at": x - self.xL}
+                    "cam_at": x - self.xL, "cam_depth": depth}
         x = self.carriage_half - inset + rz
         y = self.y_beam0 + 9.0
         z = self.z_lens0 + self.Z + self.carriage_top + reach
@@ -492,7 +501,7 @@ class Layout:
                  ((-6, w / 2, -20.5), (8, 5, shelf - z + 20.5))]
         return {"origin": (x, y, z), "rot": ((0, 0, -1), (0, -1, 0), (-1, 0, 0)),
                 "boxes": boxes, "mount": [(20, y + dy, shelf - 4) for dy in (-1, 8)], "mount_d": 3.4,
-                "cam_at": y - self.y_beam0}
+                "cam_at": y - self.y_beam0, "cam_depth": depth}
 
     def interlock(self) -> dict:
         """The AZ15 front entry faces forward under the top rail at the door's latch edge."""

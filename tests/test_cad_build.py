@@ -10,7 +10,7 @@ import pytest
 
 from extlaser import cad
 from extlaser.build import Machine
-from extlaser.layout import Spec
+from extlaser.layout import HOME_ROOM_MM, LEVER_TRAVEL_MM, Spec
 
 pytestmark = pytest.mark.cad
 
@@ -107,6 +107,13 @@ def test_every_axis_reaches_its_ends_and_nothing_touches_on_the_way(built):
     assert summary["summary"]["excluded_from_checks"] == detail["excluded_from_checks"]
     assert detail["support"]["floating"] == []
     assert detail["support"]["bodies"] == sum(machine.assembly.counts().values()) - 3
+    homing = detail["homing_room"]
+    assert homing["required_mm"] == HOME_ROOM_MM and homing["lever_travel_mm"] == LEVER_TRAVEL_MM
+    for axis in "XYZ":
+        assert homing[axis]["home"]["room_mm"] >= HOME_ROOM_MM
+        assert all(end["complete"] and end["ok"] for end in homing[axis].values())
+    assert homing["Z"]["home"]["nearest_pair"] == ["z_nut", "z_coupler"]
+    assert homing["Z"]["far"]["room_mm"] == pytest.approx(3, abs=0.03)
     travel = {(name, joint): value for name, entry in detail["poses"].items() for joint, value in entry.get("travel_mm", {}).items()}
     L = machine.layout
     assert travel[("x_right", "X")] == pytest.approx(L.X / 2) and travel[("x_left", "X")] == pytest.approx(-L.X / 2)
@@ -140,7 +147,7 @@ def test_home_rollers_and_interlock_have_their_nominal_clearances(built):
     for result in results[1::2]:
         assert not result["overlaps"] and not result["unchecked"]
         distances.append(next(iter(result["nearest"].values()))[0]["distance_mm"])
-    assert all(0 < distances[i] <= 0.6 for i in (0, 2, 4))
+    assert all(0 <= distances[i] <= 0.02 for i in (0, 2, 4))
     assert all(distances[i] > 0.6 for i in (1, 3, 5))
     assert distances[6] == pytest.approx(0.5)
     assert min(distances[7:]) > 0

@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING
 
 from . import cad
 from .assembly import HOME_BELTS, SUBS
+from .layout import HOME_ROOM_MM, LEVER_TRAVEL_MM
+from .parts import kw12_switch
 
 if TYPE_CHECKING:
     from .build import Machine
@@ -36,6 +38,11 @@ STEP = {"Y": 10.0, "X": 10.0, "Z": 5.0, "door": 5.0}
 # that joins two modelled bodies is thicker than the washer under an idler.
 CONTACT_MM = 0.6
 BELT_EXCLUSION = "Flexible belt represented by rigid home-pose geometry"
+ROOM_SEARCH_MM = 60.0
+HOME_STRIKERS = {
+    "X": [("clamp_w", "limit_x")], "Y": [("joint_plate_l", "limit_y")],
+    "Z": [("carriage", "limit_z")],
+}
 
 
 def placements(machine: Machine) -> dict[str, str]:
@@ -111,6 +118,86 @@ def _pose_script(name: str, values: dict, budget_s: int) -> dict:
     return {"title": f"pose_{name}", "commands": commands}
 
 
+def _room_assembly(script: dict) -> dict:
+    """Split each free lever from its housing so only the intentional roller pair can be ignored."""
+    commands = []
+    for command in script["commands"]:
+        params = command["params"]
+        if command["command"] != "component.insert_design":
+            commands.append(command)
+            continue
+        path = Path(params["path"])
+        if path.name == "kw12_switch.design.json":
+            lever = f"{params['name']}_lever"
+            commands.extend([
+                {**command, "params": {**params, "path": str(path.with_name("kw12_housing.design.json"))}},
+                {**command, "params": {**params, "name": lever, "path": str(path.with_name("kw12_lever.design.json"))}},
+                {"command": "occurrence.ground", "params": {"occurrence": lever}},
+            ])
+        elif path.name == "sub_head.design.json":
+            commands.append({**command, "params": {**params, "path": str(path.with_name("sub_head_room.design.json"))}})
+        else:
+            commands.append(command)
+    return {**script, "commands": commands}
+
+
+def homing_room(machine: Machine, budget_s: int = 300) -> dict:
+    """Sweep outward from each software limit in a temporary assembly with extended joints."""
+    scripts = machine.folder("scripts")
+    temporary = ("kw12_housing", "kw12_lever", "sub_gantry_room", "sub_head_room", "homing_room")
+    design = machine.design("homing_room")
+
+    def run(label, script, *, save=None, inp=None):
+        path = scripts / f"{label}.json"
+        path.write_text(json.dumps(script))
+        return cad.run_script(path, label=label, save=save, inp=inp).get("results", [])
+
+    try:
+        for piece in ("housing", "lever"):
+            part = kw12_switch(piece)
+            run(part.name, part.script, save=machine.design(part.name))
+        for group in ("gantry", "head"):
+            label = f"sub_{group}_room"
+            script = machine.subassembly_script(group, omit=HOME_BELTS)
+            run(label, _room_assembly(script), save=machine.design(label))
+        script = machine.assembly_script(omit=HOME_BELTS, gantry="sub_gantry_room", reports=False)
+        run("homing_room", _room_assembly(script), save=design)
+
+        static = [o.name for o in machine.assembly.frame if o.name not in HOME_BELTS]
+        static += [f"{name}_lever" for _, name in HOME_STRIKERS["Y"]]
+        moving = {"X": ["head", "lens"], "Y": ["gantry", "head", "lens"], "Z": ["lens"]}
+        report: dict = {"required_mm": HOME_ROOM_MM, "lever_travel_mm": LEVER_TRAVEL_MM, "search_mm": ROOM_SEARCH_MM}
+        for axis, groups in moving.items():
+            low, high = ranges(machine.layout)[axis]
+            remaining = static + [group for group, *_ in SUBS if group not in groups]
+            ends = {}
+            for i, (start, direction) in enumerate(((low, -1), (high, 1))):
+                home = i == int(axis == "Z")
+                side = "home" if home else "far"
+                limit = {"joint": axis, "min": low - ROOM_SEARCH_MM - 1, "max": high + ROOM_SEARCH_MM + 1}
+                sweep = {"joint": axis, "from": start, "to": start + direction * ROOM_SEARCH_MM,
+                         "step": 0.5, "refine": 0.02, "occurrences": groups, "against": remaining, "budget_s": budget_s}
+                if home:
+                    sweep["exclude_pairs"] = [[striker, f"{switch}_lever"] for striker, switch in HOME_STRIKERS[axis]]
+                results = run(f"room_{axis}_{side}", {"commands": [
+                    {"command": "joint.limits", "params": limit},
+                    {"command": "joint.sweep", "params": sweep},
+                ]}, inp=design)
+                result = results[-1]
+                contact = result["stopped_by"]
+                complete = not result["budget_exceeded"] and (contact is None or isinstance(contact, dict))
+                stopped = result["stopped_at"]
+                room = abs(stopped - start) if stopped is not None else ROOM_SEARCH_MM
+                pair = [contact[k]["path"][-1].rsplit(":", 1)[0] for k in ("a_part", "b_part")] if isinstance(contact, dict) else None
+                ends[side] = {"room_mm": round(room, 3), "nearest_pair": pair, "at_least": complete and contact is None,
+                              "complete": complete, "ok": complete and (not home or room >= HOME_ROOM_MM)}
+            report[axis] = ends
+        return report
+    finally:
+        for name in temporary:
+            machine.design(name).unlink(missing_ok=True)
+
+
 def verify(machine: Machine, budget_s: int = 300) -> dict:
     """Run the checks on the assembly's rigid parts and return what was found."""
     gantry = "sub_gantry_checks"
@@ -124,7 +211,11 @@ def verify(machine: Machine, budget_s: int = 300) -> dict:
             path = scripts / f"{label}.json"
             path.write_text(json.dumps(script))
             cad.run_script(path, label=label, save=output)
-        return _verify(machine, design, budget_s)
+        room = homing_room(machine, budget_s)
+        report = _verify(machine, design, budget_s)
+        report["homing_room"] = room
+        report["ok"] &= all(end["ok"] for axis in AXIS for end in room[axis].values())
+        return report
     finally:
         design.unlink(missing_ok=True)
         machine.design(gantry).unlink(missing_ok=True)

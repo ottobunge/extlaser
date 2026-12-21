@@ -89,6 +89,10 @@ the meter placement. Its two leads are listed in the BOM.
 
 For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 190 checked bodies form one connected group. The three belts are rigid home-pose representations and are excluded from the motion and support checks. `reports/summary.json` lists those exclusions.
 
+The build also checks 10 mm of homing room beyond each nominal home position
+for an estimated 6 mm of roller movement. The verification report records
+the first contact from each end of all three axes. [Home switch and travel details](docs/design.md#home-switches-and-door-interlock)
+
 `task test:all` runs the same build on a 150 x 150 x 20 mm machine and checks its ten pictures too.
 
 ## Without Nix
