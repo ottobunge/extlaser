@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .dsl import Script
-from .layout import Layout
+from .layout import BRACKET, Layout
 
 # Colours (appearance.assign takes "#rrggbb").
 PLY = "#d9b98a"
@@ -68,11 +68,13 @@ def _finish(s: Script, part_number: str, description: str, colour: str, body: st
 # What each part weighs: its `material` text is matched against these in order,
 # and the first hit names the SolidCraft library material it is weighed as.
 # Birch plywood and the honeycomb bed are weighed as oak (0.75 g/cm3), the
-# closest the library has to either; electronics as ABS.
+# closest the library has to either; acrylic as polycarbonate (1.20 against
+# 1.18); electronics as ABS.
 WEIGHED_AS = (
     ("PLA/PETG", "PLA"),
     ("plywood", "Oak"),
     ("polycarbonate", "Polycarbonate"),
+    ("acrylic", "Polycarbonate"),
     ("honeycomb", "Oak"),
     ("aluminium", "Aluminum"),
     ("steel", "Steel"),
@@ -138,12 +140,13 @@ def extrusion(length: float, profile: str) -> Part:
 
 # ---------------------------------------------------------------- bought, modelled
 def corner_bracket() -> Part:
-    """Cast inside corner bracket for 2020: in the concave corner at the origin, legs along +X and +Y, 20 tall."""
+    """Cast inside corner bracket for 2020: in the concave corner at the origin, legs along +X and +Y, 20 tall; a web closes the corner diagonally."""
+    b = BRACKET
     s = Script("2020 corner bracket")
-    s.box("leaf_x", (0, 0, 0), (20, 4, 20))  # lies on the plane y = 0
-    s.box("leaf_y", (0, 0, 0), (4, 20, 20))  # lies on the plane x = 0
-    s.box("web", (0, 0, 0), (16, 3, 16), centre=(0, 0, 0))
-    s.move("web", (0, 0, 1), -45.0, translate=(9.2, 9.2, 10))  # the web spans the corner, leaf to leaf
+    s.box("leaf_x", (0, 0, 0), (b["size"], b["leaf"], b["size"]))  # lies on the plane y = 0
+    s.box("leaf_y", (0, 0, 0), (b["leaf"], b["size"], b["size"]))  # lies on the plane x = 0
+    s.box("web", (0, 0, 0), (16, b["web"], 16), centre=(0, 0, 0))
+    s.move("web", (0, 0, 1), -45.0, translate=(b["web_at"], b["web_at"], b["size"] / 2))  # the web spans the corner, leaf to leaf
     s.join("leaf_x", ["leaf_y", "web"])
     s.cut_cyl("leaf_x", (10, -1, 10), 6.5, 4.4, axis="Y")
     s.cut_cyl("leaf_x", (-1, 10, 10), 6.5, 4.4, axis="X")
@@ -747,8 +750,38 @@ def panels(L: Layout) -> list[Part]:
     out.append(panel("deck_panel", "Deck panel", "PNL-DECK", "Deck panel: floor of the cutting chamber, with the bed opening", bw, bh, holes=holes, notches=[*corners, (-cx + ox, -cy - oy, cx + ox, cy - oy)], t=t, material=f"{t:g} mm plywood"))
 
     # Door: local x = world x + Lo/2, local y = world z - 17.
+    win = L.window()
     dh = [(xh + dx + Lo / 2, z - L.door_z0, 3.2) for xh in L.hinge_x() for dx in (-23.5, 23.5) for z in (30.0, 44.0)]
-    out.append(panel("door", "Door", "PNL-DOOR", "Front door on a lift-off hinge, opening forward", Lo, H - L.door_z0, holes=dh, t=t, material=f"{t:g} mm plywood, acrylic window"))
+    out.append(
+        panel(
+            "door", "Door", "PNL-DOOR", "Front door on a lift-off hinge, opening forward", Lo, H - L.door_z0,
+            holes=[*dh, *((x, y, 4.5) for x, y in win["screws"])], notches=[win["opening"]], t=t, material=f"{t:g} mm plywood, acrylic window",
+        )
+    )
+    # The window: a pane on the inside of the door over the opening, clamped by two horizontal and two vertical strips.
+    # Each sheet is drawn from its lower-left corner, all in the door's frame.
+    px0, py0, px1, py1 = win["pane"]
+    _x0, y0, _x1, y1 = win["opening"]
+    ring = win["ring"]
+    out.append(
+        panel(
+            "door_window", "Door window", "PNL-DOOR-GLASS", "Door window: acrylic pane on the inside of the door, over the opening", px1 - px0, py1 - py0,
+            holes=[(x - px0, y - py0, 4.5) for x, y in win["screws"]], t=win["pane_t"], colour=GLASS, material=f"{win['pane_t']:g} mm acrylic",
+        )
+    )
+    # The horizontal strips run the pane's full width; the vertical ones fill the height between them.
+    out.append(
+        panel(
+            "window_strip_h", "Window strip, horizontal", "PNL-WIN-H", "Door window strip: clamps the pane's bottom and top edges", px1 - px0, ring,
+            holes=[(x, y, 4.5) for x, y in win["strip_h"]], t=t, material=f"{t:g} mm plywood",
+        )
+    )
+    out.append(
+        panel(
+            "window_strip_v", "Window strip, vertical", "PNL-WIN-V", "Door window strip: clamps the pane's left and right edges", ring, y1 - y0,
+            holes=[(x, y, 4.5) for x, y in win["strip_v"]], t=t, material=f"{t:g} mm plywood",
+        )
+    )
 
     # Rear: local x runs with world x; local y = world z.
     rh = [(x, y, 4.5) for x, y in fix["rear"]]

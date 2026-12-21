@@ -1,9 +1,10 @@
 """What must hold for every set of inputs, whoever enters them."""
 import math
+from itertools import pairwise
 
 import pytest
 
-from extlaser.layout import LIMITS, Layout, Spec, ceil_to, fill
+from extlaser.layout import BRACKET, BRACKET_WEB_REACH, LIMITS, Layout, Spec, ceil_to, fill
 from extlaser.parts import merge_rects
 
 
@@ -218,3 +219,46 @@ def test_door_hinge_axis_is_in_front_of_and_below_the_door(layout):
     assert layout.y_front - 31.0 < layout.y_front - 26.0  # the axis, 5 mm in front of the door's outer face
     assert len(layout.hinge_x()) == 2
     assert abs(layout.hinge_x()[0]) < layout.Lx_in / 2 - 20.0
+
+
+def test_door_window_spans_the_front_between_the_corner_posts(layout):
+    """The opening takes the width inside the front posts' top corner brackets and the band between the front mid rail and those brackets, 2 mm and a 20 mm ring clear of each."""
+    x0, y0, x1, y1 = layout.window()["opening"]
+    assert (x0, x1) == pytest.approx((24.0 + 2.0 + 20.0, layout.Lx_o - 24.0 - 2.0 - 20.0))  # the brackets' upright leaves stand 4 mm off the posts
+    assert y0 == pytest.approx(layout.z_mid + 20.0 + 2.0 + 20.0 - layout.door_z0)
+    down = math.ceil(BRACKET_WEB_REACH + 2.0 * math.sqrt(2.0) - (BRACKET["leaf"] + 2.0))  # the pane's top: 2 mm across each bracket's diagonal web
+    assert down == 18.0
+    assert y1 == pytest.approx(layout.H - BRACKET["size"] - down - 20.0 - layout.door_z0)
+    # each of the pane's top corners clears its bracket's diagonal web by 2 mm, measured out along the post and down along the rail
+    px0, _py0, px1, py1 = layout.window()["pane"]
+    for edge in (px0, layout.Lx_o - px1):
+        beyond_post, below_rail = edge - BRACKET["size"], layout.H - BRACKET["size"] - (layout.door_z0 + py1)
+        assert beyond_post + below_rail >= BRACKET_WEB_REACH + 2.0 * math.sqrt(2.0) - 1e-6
+    assert x1 - x0 >= 60.0 and y1 - y0 >= 60.0
+    # in the world: its sill stands above the deck and its head above the gantry beam, so the bed and the head are in view
+    assert layout.door_z0 + y0 > layout.z_deck
+    assert layout.door_z0 + y1 > layout.z_beam + layout.r
+    # and the hinge leaves' screws stay in the solid apron below it
+    assert y0 > 44.0 + 1.6 - layout.door_z0
+
+
+def test_window_screws_hold_the_pane_onto_the_door(layout):
+    """One row of screws along each strip, at most 150 mm apart, never across the opening; each is long enough for the door, the pane, its strip and the nut."""
+    w = layout.window()
+    ring = w["ring"]
+    x0, y0, x1, y1 = w["opening"]
+    screws = w["screws"]
+    assert screws == sorted(set(screws))
+    assert len(screws) == 2 * len(w["strip_h"]) + 2 * len(w["strip_v"])
+    assert len(w["strip_v"]) >= 1  # a vertical strip is never left without a screw
+    for x, y in screws:
+        assert x0 - ring < x < x1 + ring and y0 - ring < y < y1 + ring  # over the pane
+        assert not (x0 < x < x1 and y0 < y < y1)  # across the opening
+    for pts, along in ((w["strip_h"], 0), (w["strip_v"], 1)):
+        run = sorted(p[along] for p in pts)
+        assert all(0.0 < b - a <= 150.0 + 1e-6 for a, b in pairwise(run)), pts
+        assert all(p[1 - along] == ring / 2 for p in pts)  # on the strip's centre line
+    assert all(0.0 < x < x1 - x0 + 2 * ring for x, _y in w["strip_h"])
+    assert all(0.0 < y < y1 - y0 for _x, y in w["strip_v"])
+    assert w["screw_length"] >= 2 * layout.panel_t + w["pane_t"] + 3.2 + 1.0
+    assert w["screw_length"] % 5 == 0

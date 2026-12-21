@@ -4,10 +4,12 @@ import math
 
 import pytest
 
-from extlaser.assembly import SUBS, Assembly, rotation
+from extlaser.assembly import SUBS, Assembly, Occ, rotation
+from extlaser.boxes import frame_boxes, overlaps
 from extlaser.build import machine_id
+from extlaser.dsl import ROT
 from extlaser.layout import Spec
-from extlaser.parts import all_parts
+from extlaser.parts import Part, all_parts
 
 
 @pytest.fixture
@@ -46,7 +48,7 @@ def test_subassemblies_hold_the_moving_parts_and_the_frame_the_rest(machine):
     assert {"beam", "joint_plate_l", "joint_plate_r", "xrail", "idler_l1", "idler_r2", "m2_mirror"} <= {o.name for o in assembly.groups["gantry"]}
     assert {"carrier", "xblock", "clamp_a", "clamp_b", "z_motor", "z_screw", "z_rod", "m3_mirror"} <= {o.name for o in assembly.groups["head"]}
     assert {"carriage", "lens_tube", "nozzle", "z_nut"} == {o.name for o in assembly.groups["lens"]}
-    assert {"door_panel", "hinge_leaf_1", "hinge_leaf_2"} == {o.name for o in assembly.groups["door"]}
+    assert {"door_panel", "hinge_leaf_1", "hinge_leaf_2", "window", "strip_bottom", "strip_top", "strip_left", "strip_right"} == {o.name for o in assembly.groups["door"]}
     assert {"base", "deck", "wall_left", "wall_right", "wall_rear", "lid", "laser_tube", "m1_mirror", "motor_A", "motor_B", "psu_laser", "hinge_frame_1", "hinge_pin_2"} <= {o.name for o in assembly.frame}
 
 
@@ -82,3 +84,75 @@ def test_what_is_bought_but_not_modelled_is_listed_once(machine):
 def test_machine_names_follow_the_inputs():
     assert machine_id(Spec(400, 300, 50)) == "lc400x300x50-50w"
     assert machine_id(Spec(900, 600, 80, tube_power=100)) == "lc900x600x80-100w"
+
+
+def _world(o: Occ, part: Part) -> tuple[tuple, tuple]:
+    """Where an occurrence's part lands, as (min corner, max corner) in world coordinates."""
+    axes = ROT[o.rot] if isinstance(o.rot, str) else o.rot
+    lo, hi = part.bbox
+    corners = [tuple(o.translate[i] + sum(k * a[i] for k, a in zip((p, q, r), axes, strict=True)) for i in range(3)) for p in (lo[0], hi[0]) for q in (lo[1], hi[1]) for r in (lo[2], hi[2])]
+    return tuple(min(c[i] for c in corners) for i in range(3)), tuple(max(c[i] for c in corners) for i in range(3))
+
+
+def _circles(part: Part) -> list[tuple[float, float, float]]:
+    """(x, y, diameter) of every circle a part's script draws."""
+    return [(*c["params"]["center"], c["params"]["diameter"]) for c in part.script["commands"] if c["command"] == "sketch.circle.center"]
+
+
+def test_the_window_is_a_pane_on_the_inside_of_the_door_clamped_by_four_strips(layout):
+    """In the door's frame: the pane covers the opening and 20 mm more on every side; two horizontal and two vertical strips cover the rest of it, edge to edge."""
+    win, t = layout.window(), layout.panel_t
+    parts, assembly = all_parts(layout), Assembly(layout)
+    door = {o.name: o for o in assembly.groups["door"]}
+    x0, y0, x1, y1 = win["opening"]
+    ring, pane = win["ring"], win["pane_t"]
+    ox, oy, oz = door["door_panel"].translate  # the door's lower-left corner, on its inner face
+    sheets = {  # name: (rectangle in the door's frame, how far its near face stands off the door's inner face)
+        "window": (win["pane"], 0.0),
+        "strip_bottom": ((x0 - ring, y0 - ring, x1 + ring, y0), pane),
+        "strip_top": ((x0 - ring, y1, x1 + ring, y1 + ring), pane),
+        "strip_left": ((x0 - ring, y0, x0, y1), pane),
+        "strip_right": ((x1, y0, x1 + ring, y1), pane),
+    }
+    for name, ((sx0, sy0, sx1, sy1), stand) in sheets.items():
+        lo, hi = _world(door[name], parts[door[name].part])
+        thick = pane if name == "window" else t
+        assert door[name].rot == "XZ"
+        assert (*lo, *hi) == pytest.approx((ox + sx0, oy + stand, oz + sy0, ox + sx1, oy + stand + thick, oz + sy1)), name
+    covered = sum((r[2] - r[0]) * (r[3] - r[1]) for n, (r, _s) in sheets.items() if n != "window")
+    assert covered == pytest.approx((x1 - x0 + 2 * ring) * (y1 - y0 + 2 * ring) - (x1 - x0) * (y1 - y0))  # the strips fill the pane minus the opening
+    # the opening is cut through the door, and nothing else is
+    rects = [(c["params"]["p0"], c["params"]["p1"]) for c in parts["door"].script["commands"] if c["command"] == "sketch.rectangle.two_point"]
+    assert rects == [([x0, y0], [x1, y1])]
+    # every screw goes through the door, the pane and exactly one strip, 10 mm in from the strip's edges
+    holes = {name: {(round(x, 4), round(y, 4)) for x, y, _d in _circles(parts[door[name].part])} for name in sheets}
+    assert len(win["screws"]) == len(holes["window"]) == 4 + 2 * (len(win["strip_h"]) - 2) + 2 * len(win["strip_v"])
+    for x, y in win["screws"]:
+        assert (round(x, 4), round(y, 4)) in {(round(hx, 4), round(hy, 4)) for hx, hy, _d in _circles(parts["door"])}
+        assert (round(x - win["pane"][0], 4), round(y - win["pane"][1], 4)) in holes["window"]
+        through = [name for name, ((sx0, sy0, sx1, sy1), _s) in sheets.items() if name != "window" and sx0 + 9.0 < x < sx1 - 9.0 + 1e-6 and sy0 + 9.0 < y < sy1 - 9.0 + 1e-6]
+        assert len(through) == 1, (x, y)
+        assert (round(x - sheets[through[0]][0][0], 4), round(y - sheets[through[0]][0][1], 4)) in holes[through[0]]
+
+
+def test_the_window_stays_clear_of_the_frame_behind_the_door(layout):
+    """The pane and its strips stand inside the front rails' depth, 2 mm short of every member there: the posts, the mid rail, the top rail and the corner brackets' leaves."""
+    parts, assembly = all_parts(layout), Assembly(layout)
+    door = {o.name: o for o in assembly.groups["door"]}
+    frame = frame_boxes(layout)
+    for name in ("window", "strip_bottom", "strip_top", "strip_left", "strip_right"):
+        lo, hi = _world(door[name], parts[door[name].part])
+        assert layout.y_front - 20.0 - 1e-6 <= lo[1] and hi[1] <= layout.y_front - 10.0, name  # within the depth of the front rails
+        for inset in (0.0, 2.0):  # touching nothing; then 2 mm short of it, across and up
+            box = (name, (lo[0] + inset - 1e-6, lo[1], lo[2] + inset - 1e-6), (hi[0] - inset + 1e-6, hi[1], hi[2] - inset + 1e-6))
+            near = [(a, b, v) for a, b, v in overlaps([box, *frame]) if name in (a, b)]
+            assert near == [], (name, near)
+
+
+def test_the_window_screws_are_on_the_shopping_list(machine):
+    _parts, assembly = machine
+    win = assembly.L.window()
+    bought = {pn: (float(q), note) for pn, _desc, q, note in assembly.virtuals()}
+    [pn] = [p for p in bought if p.endswith("-WIN")]
+    assert bought[pn][0] == len(win["screws"]) and bought[pn][1].startswith("door window")
+    assert pn == f"HWR-M4-{win['screw_length']:g}-WIN"

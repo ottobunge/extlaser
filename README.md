@@ -6,7 +6,7 @@ You give it three travels and a tube class. It derives every other dimension, mo
 
 ![The default machine, 400 x 300 x 50 mm with a 50 W tube: lid off and door down](docs/renders/open.png)
 
-*Lid off and door down, the 400 x 300 x 50 mm machine with a 50 W tube: the bed on its tray, the gantry over it, the tube along the rear wall.  More views at the end of this page.*
+*Lid off and door down, the 400 x 300 x 50 mm machine with a 50 W tube: the door's window towards you, the bed on its tray, the gantry over it, the tube along the rear wall.  More views at the end of this page.*
 
 ```
 nix develop
@@ -34,7 +34,8 @@ build/lc400x300x50-50w/
   step/       the assembly (lc400x300x50-50w.step), every part, and the four moving groups:
               sub_gantry, sub_head, sub_lens, sub_door
   stl/        the printed parts
-  dxf/        the plywood panels, each with its holes and notches
+  dxf/        the sheets to cut (the plywood panels, the window pane), each with its
+              holes and notches
   renders/    pictures of the machine closed, open and cut away, and a GLB to view it in
   reports/    bom.md (what to cut, print and buy), cut-list.md (bars and sheets),
               verification.json (every check's result), summary.json (the machine's numbers)
@@ -47,7 +48,7 @@ build/lc400x300x50-50w/
 
 ## How the machine is arranged
 
-* **Frame**: 2020 and 2040 aluminium extrusion with inside corner brackets, the way Voron printers are built, so every panel is a flat plywood sheet with holes on the slot lines and no folds. The front wall is the door, on a lift-off hinge.
+* **Frame**: 2020 and 2040 aluminium extrusion with inside corner brackets, the way Voron printers are built, so every panel is a flat plywood sheet with holes on the slot lines and no folds. The front wall is the door, on a lift-off hinge, with a window over the bed: a 3 mm acrylic pane held on the door's inside by plywood strips.
 * **Motion**: CoreXY. Two NEMA17 motors on printed towers behind the gantry, GT2 belts with the toothed idlers on printed posts at the ends of the gantry beam, MGN12 rails and carriage blocks. Focus (Z) is a NEMA17 on a T8 lead screw with a guide rod.
 * **Optics**: the tube along the rear wall on printed cradles, three 20 mm silicon mirrors on printed mounts (fixed, on the gantry, on the head), a lens tube and an air nozzle.
 * **Electronics**: a BIGTREETECH Octopus (CB1) running Klipper's `corexy` kinematics with a laser tool, a 24 V PSU, the laser PSU, all in a bay under the deck.
@@ -56,7 +57,7 @@ build/lc400x300x50-50w/
 
 ## How it is checked
 
-`task test` runs the generator's own tests on six machine sizes without CAD: the layout's constraints, every sheet outline, every rotation, the frame's boxes against each other.
+`task test` runs the generator's own tests on six machine sizes without CAD: the layout's constraints, every sheet outline, every rotation, the frame's boxes against each other, the door's window clear of the frame behind it.
 
 `task test:all` (or `task build`, which verifies by default) also builds with `solidcraft-cli` and fails the build unless:
 
@@ -68,7 +69,7 @@ build/lc400x300x50-50w/
 * the machine is one connected thing: no part floats free of the rest (parts within 0.6 mm of each other count as touching);
 * every picture holds its whole machine: the camera is worked out from what the kernel measures, and the picture's own pixels are read back to confirm nothing ran off an edge.
 
-The verdict is printed, and the detail is in `reports/verification.json`.  For the default machine that file currently reads: 14 poses without interference, four sweeps without contact (X at 41 positions, Y at 31, Z at 11, the door at 20), and 142 bodies in one connected group.
+The verdict is printed, and the detail is in `reports/verification.json`.  For the default machine that file currently reads: 14 poses without interference, four sweeps without contact (X at 41 positions, Y at 31, Z at 11, the door at 20), and 147 bodies in one connected group.
 
 `task test:all` runs the same build on a 150 x 150 x 20 mm machine and checks its ten pictures too.
 
@@ -101,16 +102,18 @@ To change a bought-in part (a carriage, a tube, a pulley), change its entry in `
 
 ## More views
 
-All six are of the default machine, straight from `task build`.  A build writes ten pictures: these, the front, the two gantry and head groups on their own, and the one at the top of this page.
+All eight are of the default machine, straight from `task build`.  A build writes ten pictures: these eight, the gantry group on its own, and the one at the top of this page.
 
 | | |
 | --- | --- |
-| ![Shut](docs/renders/iso.png) | ![Lid off, from above](docs/renders/top_open.png) |
-| Shut. | Lid off, from above: the tube along the rear wall, the two turning mirrors, the gantry, the head and the bed. |
-| ![Cut at beam height, from above](docs/renders/beam_path.png) | ![Cut across the top of the bay](docs/renders/bay.png) |
-| Cut at beam height, from above: tube, mirrors, gantry and head. | Cut across the top of the bay, from above: the controller and the two power supplies under the deck. |
-| ![Front wall and door cut away](docs/renders/cutaway_front.png) | ![Cut through the head, from the right](docs/renders/cutaway_side.png) |
-| Front wall and door cut away: the chamber, and the electronics under the deck. | Cut through the head at rest, seen from the right: base, electronics bay, deck, bed, head, beam, tube. |
+| ![Shut, from the front corner](docs/renders/iso.png) | ![From the front](docs/renders/front.png) |
+| Shut, from the front corner. | From the front: the window in the door, over the bed. |
+| ![Lid off, from above](docs/renders/top_open.png) | ![Cut at beam height, from above](docs/renders/beam_path.png) |
+| Lid off, from above: the tube along the rear wall, the two turning mirrors, the gantry, the head and the bed. | Cut at beam height, from above: tube, mirrors, gantry and head. |
+| ![Cut across the top of the bay](docs/renders/bay.png) | ![Front wall and door cut away](docs/renders/cutaway_front.png) |
+| Cut across the top of the bay, from above: the controller and the two power supplies under the deck. | Front wall and door cut away: the chamber, and the electronics under the deck. |
+| ![Cut through the head, from the right](docs/renders/cutaway_side.png) | ![The head group on its own](docs/renders/sub_head.png) |
+| Cut through the head at rest, seen from the right: base, electronics bay, deck, bed, head, beam, tube. | The head group on its own: its printed carrier with the rail block and the two belt clamps, the Z motor, lead screw and guide rod, and the turning mirror on its 45 degree mount. |
 
 ## License
 

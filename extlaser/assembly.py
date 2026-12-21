@@ -50,7 +50,7 @@ SUBS = (
     ("gantry", "ASM-Y", "Gantry: Y carriage blocks, beam, belt idlers, X rail, mirror M2"),
     ("head", "ASM-X", "Head: X carriage, belt clamps, Z-stage drive, mirror M3"),
     ("lens", "ASM-Z", "Lens carriage: lens tube, air nozzle, Z nut"),
-    ("door", "ASM-DOOR", "Door with its hinge leaves"),
+    ("door", "ASM-DOOR", "Door with its window and hinge leaves"),
 )
 
 
@@ -168,8 +168,17 @@ class Assembly:
         A("lens", "air_nozzle", "nozzle", (0, yb, L.z_lens0))
         A("lens", "t8_nut", "z_nut", (0, yb - 46, L.z_lens0))
 
-        # --- door: turns down and forward about the hinge axis
+        # --- door: turns down and forward about the hinge axis.  Its window rides with it:
+        # the pane on the door's inside, past the opening all round, and the strips clamping the pane's edges.
         A("door", "door", "door_panel", (-Lo / 2, yf - 20, L.door_z0), "XZ")
+        x0, y0, x1, y1 = L.window()["opening"]
+        ring = L.window()["ring"]
+        yd, zw = yf - 20 + L.window()["pane_t"], L.door_z0  # the pane's near face; the opening's lower edge
+        A("door", "door_window", "window", (x0 - ring - Lo / 2, yd, zw + y0 - ring), "XZ")
+        A("door", "window_strip_h", "strip_bottom", (x0 - ring - Lo / 2, yd + t, zw + y0 - ring), "XZ")
+        A("door", "window_strip_h", "strip_top", (x0 - ring - Lo / 2, yd + t, zw + y1), "XZ")
+        A("door", "window_strip_v", "strip_left", (x0 - ring - Lo / 2, yd + t, zw + y0), "XZ")
+        A("door", "window_strip_v", "strip_right", (x1 - Lo / 2, yd + t, zw + y0), "XZ")
         for i, xh in enumerate(L.hinge_x()):
             A("door", "door_hinge_leaf", f"hinge_leaf_{i + 1}", (xh, yf - 31, 8))
 
@@ -192,6 +201,7 @@ class Assembly:
         rails = rail_holes(L.Lr_y) * 2 + rail_holes(L.Lr_x)
         m4_tnuts = 2 * 2 + 4 + 2 + 2 * len(L.hinge_x()) + 2 * n_h + L.n_panel_screws + 2 * n_guard
         belt = math.ceil(L.belt_length + 40)
+        win = L.window()
         return [
             ("PUR-BELT6", f"GT2 open belt 6 mm, {belt} mm", "2", "one per Y station; both ends clamp in the head"),
             ("HWR-TNUT-M5", "M5 T-nut for 2020", str(2 * L.n_brackets + 18), "brackets, end stacks, towers, cradles"),
@@ -207,6 +217,7 @@ class Assembly:
             ("HWR-M3-8", "M3 x 8 socket head screw", "28", "carriage blocks (12), motors (12), belt clamps (4)"),
             ("HWR-M3-20", "M3 x 20 socket head screw", "4", "belt clamp screws"),
             ("HWR-M5-20", "M5 x 20 socket head screw, M5 washer and M5 nut", "4", "idler axles"),
+            (f"HWR-M4-{win['screw_length']:g}-WIN", f"M4 x {win['screw_length']:g} button head screw and M4 nut", str(len(win["screws"])), "door window: through the door, the pane and its strips"),
             ("HWR-M4-12-MNT", "M4 x 12 socket head screw and M4 nut", "8", "mirror mounts M1, M2 (2 each) and M3 (4)"),
             ("HWR-FEET", "Rubber feet with M8 stud", "4", "under the bottom rails"),
             ("PUR-CHILLER", "CW-3000 water chiller and 6 mm hose", "1", "cools the tube"),

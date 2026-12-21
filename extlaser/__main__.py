@@ -40,6 +40,9 @@ def show(args: argparse.Namespace) -> int:
     print(f"bed surface {layout.z_bed:g} mm, beam {layout.z_beam:g} mm, belt length {layout.belt_length:g} mm")
     ex = layout.summary()["extrusion_metres"]
     print(f"{len(layout.members)} extrusion members ({ex['2020']:.2f} m of 2020, {ex['2040']:.2f} m of 2040), {len(layout.brackets)} corner brackets, {len(parts)} distinct parts, {sum(counts.values())} placements")
+    win = layout.window()
+    (wx0, _wy0, wx1, _wy1), (px0, py0, px1, py1) = win["opening"], win["pane"]
+    print(f"door window: opening {wx1 - wx0:g} x {_wy1 - _wy0:g} mm, pane {px1 - px0:g} x {py1 - py0:g} x {win['pane_t']:g} mm, {len(win['screws'])} x M4 x {win['screw_length']:g}")
     for name, (x, y, turned) in layout.electronics().items():
         print(f"  {name}: centred at x = {x:g}, y = {y:g}{' turned 90 degrees' if turned else ''}")
     return 0

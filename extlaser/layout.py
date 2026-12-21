@@ -32,6 +32,11 @@ PSU_ENVELOPES: dict[int, tuple[float, float, float]] = {
     130: (305.0, 200.0, 75.0),
     150: (305.0, 200.0, 75.0),
 }
+# Cast inside corner bracket for 2020 (`parts.corner_bracket`): two `leaf` mm leaves `size` long, and a `web` mm plate
+# across the corner.  Measured from the corner out along one leg and then the other, the web's far face lies
+# `BRACKET_WEB_REACH` away, so it cuts the corner diagonally.
+BRACKET = {"size": 20.0, "leaf": 4.0, "web": 3.0, "web_at": 9.2}
+BRACKET_WEB_REACH = 2 * BRACKET["web_at"] + (BRACKET["web"] / 2) * math.sqrt(2.0)
 
 FOCAL = 50.8  # focus lens focal length
 LIMITS = {"x_travel": (100.0, 1500.0), "y_travel": (100.0, 1500.0), "z_travel": (10.0, 80.0), "panel_t": (3.0, 12.0)}
@@ -373,6 +378,44 @@ class Layout:
     def hinge_x(self) -> list[float]:
         """The two door hinges, inboard of the posts."""
         return [-(self.Lx_in / 2 - 60.0), self.Lx_in / 2 - 60.0]
+
+    def window(self) -> dict:
+        """The door's window, in the door's own frame (see `parts.panels`): x from its left edge, y from its bottom edge.
+
+        The opening runs nearly the whole width between the corner posts and
+        the band between the front mid rail and the top rail, so the bed and
+        the head stay in view while the door is shut.  An acrylic pane lies on
+        the inside of the door over the opening, held by a ring of plywood
+        strips, and the pane stops 2 mm short of every frame member behind
+        the door: the posts, the mid rail, and the top rail's corner brackets,
+        which stand in the depth of the front.  Each bracket's upright leaf
+        lies 4 mm off its post, and its web closes the bracket's corner
+        diagonally, so the pane's top edge also drops below the rail.
+        """
+        ring, clear, t, pane = 20.0, 2.0, self.panel_t, 3.0  # the strips are cut from the panel stock; the pane is 3 mm acrylic
+        out = BRACKET["leaf"] + clear  # the pane's edge stands this far beyond the post's face: 2 mm off the brackets' upright leaves
+        down = ceil_to(BRACKET_WEB_REACH + clear * math.sqrt(2.0) - out, 1.0)  # and its top this far below the top rail's face: 2 mm across the webs
+        x0, x1 = 20.0 + out + ring, self.Lx_o - 20.0 - out - ring
+        y0 = self.z_mid + 20.0 - self.door_z0 + clear + ring  # above the front mid rail
+        y1 = self.H - 20.0 - down - self.door_z0 - ring
+        if x1 - x0 < 60.0 or y1 - y0 < 60.0:
+            raise ValueError(f"no room for a door window: opening {x1 - x0:g} x {y1 - y0:g} mm")
+        # screw positions along the strips: at the four corners, then at most 150 mm apart in between
+        xs = [x0 - ring / 2, *fill(x0 - ring / 2, x1 + ring / 2, 150.0), x1 + ring / 2]  # door x, along a horizontal strip
+        ys = [y0 - ring / 2, *fill(y0 - ring / 2, y1 + ring / 2, 150.0), y1 + ring / 2]  # door y, along a vertical one
+        px0, py0, px1, py1 = x0 - ring, y0 - ring, x1 + ring, y1 + ring  # the pane, 20 mm past the opening on every side
+        # the screws run along the strips' centre lines: at the four corners, then at most 150 mm apart in between
+        screws = {(x, y) for x in xs for y in (ys[0], ys[-1])} | {(x, y) for x in (xs[0], xs[-1]) for y in ys[1:-1]}
+        return {
+            "opening": (x0, y0, x1, y1),
+            "pane": (px0, py0, px1, py1),
+            "ring": ring,
+            "pane_t": pane,
+            "screws": sorted(screws),  # in the door's frame
+            "strip_h": [(x - px0, ring / 2) for x in xs],  # a horizontal strip's screws, in the strip's own frame
+            "strip_v": [(ring / 2, y - y0) for y in ys[1:-1]],  # a vertical strip's
+            "screw_length": ceil_to(2 * t + pane + 5.0, 5.0),  # door + pane + strip, then the nut and 2 mm
+        }
 
     def guard_segments(self) -> list[tuple[float, float]]:
         """The tube guard's x ranges, in front of the tube and clear of what stands before it.

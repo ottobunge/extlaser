@@ -114,7 +114,8 @@ the carriage and stop well above the bed.
 ## The frame and the panels
 
 2020 extrusion, as Voron and most small printers use it, with cast inside
-corner brackets (two leaves, 20 x 20 x 20) in every concave corner:
+corner brackets (two 4 mm leaves and a diagonal web, 20 x 20 x 20) in every
+concave corner:
 
 * a bottom ring on rubber feet, carrying the base panel;
 * four posts;
@@ -127,6 +128,19 @@ chamber.  The plywood walls screw to the frame's outer faces, so every panel
 is a flat sheet with holes on the slot lines and no folds: the door is the
 whole front wall, on a lift-off hinge at its bottom edge that drops it forward
 and down; the lid is 3 mm polycarbonate.
+
+The door carries a window over the bed: an opening across the band between the
+mid ring and the top ring, set in from the posts.  A 3 mm acrylic pane lies
+flat on the door's inside, 20 mm past the opening on every side, and four
+plywood strips clamp it (the bottom and top ones the whole width of the pane,
+the other two between them), each screwed through door, pane and strip with
+M4 screws and nuts at most 150 mm apart.  The window lies within the depth of
+the front rails, so the swinging door clears the frame.  The pane stops 2 mm
+short of every member in its depth: the posts' brackets, the mid ring, and the
+top corners' brackets, whose diagonal webs bring the pane's top edge 18 mm
+below the top ring.  (`Layout.window()` refuses an opening under 60 x 60 mm;
+nothing inside the allowed inputs comes near it: the smallest of the three
+machines in `machines/` gets 988 x 165 mm.)
 
 The deck's opening takes the bed: a honeycomb panel on a steel tray on a small
 2020 frame hung from the deck's underside by printed Z brackets, so the bed
@@ -158,6 +172,7 @@ HV end.  If nothing fits the build stops and says so: enlarge the work area.
 | Lens tube and nozzle | tube OD 19 x 31 for a 50.8 mm lens; nozzle tip 47.8 below the lens centre | `lens_tube()`, `air_nozzle()` |
 | T8 screw, brass nut, 8 mm shaft, coupler | 8 mm screw; nut body 10.2, flange 18 x 3; coupler 19 x 25 | `T8_NUT`, the builders in `extlaser/parts.py` |
 | Honeycomb bed | the work area, 10 mm thick, modelled solid | `honeycomb()` |
+| Window pane | 3 mm clear acrylic, cut like a panel | `door_window()` |
 
 Measure what you can actually buy and change the table before cutting
 anything: a different carriage or tube moves every hole and wall that depends
@@ -172,8 +187,11 @@ on it, which is the point of generating the machine.
 * **Wiring, hose, ducting, limit switches, the interlock and the feet** are
   listed to buy and not placed.
 * **The honeycomb** is a solid block; the controller and PSUs are boxes.
+* **The window pane** is drawn as an opaque tinted sheet: the pictures do not
+  show the chamber through it.
 * **Mass** is estimated from each part's volume and a library density:
-  plywood and the honeycomb as oak (0.75 g/cm3), electronics as ABS.
+  plywood and the honeycomb as oak (0.75 g/cm3), the acrylic pane as
+  polycarbonate (1.20), electronics as ABS.
 * The laser tube's electrodes are modelled as narrower cylinders inside its
   envelope; the tube's length input is its overall length.
 
@@ -184,7 +202,8 @@ Without the CAD kernel, on six sizes from 150 x 150 x 20 to 1000 x 1000 x 80:
 * the layout's own constraints (focus on the bed at Z = 0, the carriage
   clearing the coupler at Z top, rails and belts and clearances, notches);
 * every sheet outline's area, every rotation read back, the frame's boxes
-  against each other.
+  against each other, the door's window clear of every frame member in its
+  depth;
 
 With `solidcraft-cli`:
 
