@@ -54,9 +54,10 @@ build/lc400x300x50-50w/
 * **Door interlock**. The AZ15 body hangs below the front top rail near the right end. Its B1 key mounts on the inside of the door at the top latch edge. Wire the interlock to disable laser firing when the door opens, with axis motion remaining available. The CAD shows placement only.
 * **Feet**. Four 40 × 15 mm rubber feet seat beneath the base on through-studs and steel spacers. They raise the underside of the frame 15 mm above the floor.
 * **Optics**: the tube along the rear wall on printed cradles, three 20 mm silicon mirrors on printed mounts (fixed, on the gantry, on the head), a lens tube and an air nozzle.
+* **Services**. Two coolant hoses run from the tube to rear bulkheads. The air-assist hose runs through X and Y drag chains to the head. [Service routing](docs/design.md#services)
 * **Electronics**. A BIGTREETECH Octopus (CB1), a 24 V PSU and the laser PSU sit in a bay under the deck.
 
-The default assembly places 84 distinct parts in 195 occurrences, including the belts, four home switches, door interlock, feet and tube current meter. The BOM also lists hardware and equipment such as T-nuts, wiring and the chiller. [Design notes](docs/design.md)
+The default assembly places 97 distinct parts in 209 occurrences, including the belts, four home switches, door interlock, feet, tube current meter, coolant and air hoses, bulkhead unions, and drag chains with their brackets. The BOM also lists T-nuts, wiring, the chiller, air pump and extractor. [Design notes](docs/design.md)
 
 ## Tube current meter
 
@@ -85,9 +86,10 @@ the meter placement. Its two leads are listed in the BOM.
 * nothing touches while each axis is swept through its whole range and the door through 95 degrees;
 * no two parts overlap at the work envelope's corners, with Z up, or with the door half and fully open;
 * the machine is one connected thing: no part floats free of the rest (parts within 0.6 mm of each other count as touching);
+* each flexible route is seated at both ends within 0.6 mm and stays at least 3 mm from unrelated rigid parts at the home pose;
 * every picture holds its whole machine: the camera is worked out from what the kernel measures, and the picture's own pixels are read back to confirm nothing ran off an edge.
 
-For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 192 checked bodies form one connected group. The three belts are rigid home-pose representations and are excluded from the motion and support checks. `reports/summary.json` lists those exclusions.
+For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 199 rigid bodies form one connected group. The belts, coolant hoses, air hose sections and drag chains are excluded from the rigid motion, interference and support checks because their geometry represents a single home pose. `reports/summary.json` lists those exclusions and `reports/verification.json` records their home-pose seating and clearance.
 
 The build also checks 10 mm of homing room beyond each nominal home position
 for an estimated 6 mm of roller movement. The verification report records
@@ -129,13 +131,13 @@ All eight are of the default machine, straight from `task build`.  A build write
 | | |
 | --- | --- |
 | ![Shut, from the front corner](docs/renders/iso.png) | ![From the front](docs/renders/front.png) |
-| Shut, from the front corner. | The meter sits on the fixed strip. The hinge centres are equally inset from the two ends of the moving door. |
+| Shut, from the front corner. The round opening on the right is a cable grommet cutout. | The meter sits on the fixed strip. The pair of holes above the right end of the window takes the interlock key fasteners. |
 | ![Lid off, from above](docs/renders/top_open.png) | ![Cut at beam height, from above](docs/renders/beam_path.png) |
-| Lid off, from above: the tube along the rear wall, the two turning mirrors, the gantry, the head and the bed. | Cut at beam height, from above: tube, mirrors, gantry and head. |
+| The lid is off and its centre support rail still spans the chamber. The dark U-shaped runs are the drag chains, and the orange line carries air. | The section at beam height cuts across the tube, X chain return and the air line at the head. |
 | ![Cut across the top of the bay](docs/renders/bay.png) | ![Front wall and door cut away](docs/renders/cutaway_front.png) |
-| Cut across the top of the bay, from above: the controller and the two power supplies under the deck. | Front wall and door cut away: the chamber, and the electronics under the deck. |
+| Cut across the top of the bay, from above: the controller and the two power supplies under the deck. | The front section exposes the chamber and bay. The hatched end of the X chain is where the section crosses it. |
 | ![Cut through the head, from the right](docs/renders/cutaway_side.png) | ![The head group on its own](docs/renders/sub_head.png) |
-| Cut through the head at rest, seen from the right: base, electronics bay, deck, bed, head, beam, tube. | The head group on its own: its printed carrier with the rail block and the two belt clamps, the Z motor, lead screw and guide rod, and the turning mirror on its 45 degree mount. |
+| The side section crosses the head and the orange air line. The brass fittings on the rear wall connect the external hoses. | The head group on its own: its printed carrier with the rail block and the two belt clamps, the Z motor, lead screw and guide rod, and the turning mirror on its 45 degree mount. In the assembly, the orange air line connects to the nozzle on the lens carriage. |
 
 ## License
 

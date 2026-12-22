@@ -1,0 +1,67 @@
+"""Parametric service routing and the flexible-clearance decision without CAD."""
+import math
+
+import pytest
+
+from extlaser.assembly import Assembly
+from extlaser.layout import BULKHEAD, CHAIN
+from extlaser.parts import all_parts
+from extlaser.verify import _flexible_result
+
+FLEXIBLE_OCCURRENCES = {
+    "belt_x", "belt_yl", "belt_yr", "chain_x", "chain_y",
+    "water_west", "water_east", "air_rear", "air_bridge", "air_head",
+}
+
+
+def test_only_the_flexible_occurrences_are_excluded(layout):
+    assembly = Assembly(layout)
+    parts = all_parts(layout)
+    all_occurrences = assembly.frame + [o for group in assembly.groups.values() for o in group]
+    flexible = {o.name for o in all_occurrences if parts[o.part].flexible}
+    exclusions = assembly.excluded_from_checks()
+    assert flexible == FLEXIBLE_OCCURRENCES == exclusions.keys()
+    assert set(exclusions.values()) == {"flexible or compliant part: representative home-pose route"}
+    for route in assembly.flexible_routes().values():
+        assert route.attached <= {o.name for o in all_occurrences} - flexible
+
+
+def test_bulkheads_use_the_rear_panel_seats_and_drillings(layout):
+    assembly = Assembly(layout)
+    parts = all_parts(layout)
+    frame = {o.name: o for o in assembly.frame}
+    wall = parts["rear_panel"]
+    holes = [command["params"]["center"] for command in wall.script["commands"]
+             if command["command"] == "sketch.circle.center" and command["params"]["diameter"] == BULKHEAD["hole"]]
+    for name, ((x, y, z), service) in layout.bulkheads().items():
+        assert frame[name].translate == pytest.approx((x, layout.rear_panel_y, z))
+        assert y == layout.rear_panel_y
+        assert frame[name].part == f"{service}_bulkhead"
+        assert any(hole == pytest.approx((layout.Lx_o / 2 - x, z)) for hole in holes)
+
+
+def test_drag_chain_length_reaches_both_limits(layout):
+    for chain in layout.chains().values():
+        low, bend, high = chain.path
+        r = CHAIN["radius"]
+        assert bend.length == pytest.approx(math.pi * r)
+        assert low.start == chain.fixed and high.end == chain.moving
+        assert high.length - chain.travel / 4 == pytest.approx(CHAIN["end_run"])
+        assert low.length - chain.travel / 4 > 0
+        assert bend.end[2] - bend.start[2] == 2 * r
+
+
+@pytest.mark.parametrize(("clearance", "gap", "probe", "complete", "ok"), [
+    (3., 0.6, True, True, True),
+    (2.99, 0., True, True, False),
+    (3., 0.61, True, True, False),
+    (3., None, True, True, False),
+    (3., 0., False, True, False),
+    (3., 0., True, False, False),
+    (None, 0., True, True, False),
+])
+def test_flexible_clearance_decision(clearance, gap, probe, complete, ok):
+    nearest = None if clearance is None else {"occurrence": "deck", "distance_mm": clearance}
+    ends = [{"occurrence": "bulkhead", "gap_mm": gap, "probe_on_end": probe}]
+    result = _flexible_result(nearest, ends, complete)
+    assert result["ok"] is ok

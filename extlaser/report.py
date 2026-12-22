@@ -111,7 +111,7 @@ def summary(m: Machine, verification: dict | None, renders: list | None) -> dict
         "not_modelled": [{"part_number": pn, "description": desc, "qty": qty} for pn, desc, qty, _note in m.assembly.virtuals()],
         "mass_kg": {"modelled_total": round(mass, 2), "moving_groups": moving},
         "verification": None if verification is None else {"ok": verification["ok"], "poses": len(verification["poses"]), "sweeps": len(verification["sweeps"]), "bodies": verification["support"]["bodies"], "interferencing_poses": [n for n, e in verification["poses"].items() if e["interferences"]], "sweeps_with_contacts": [j for j, e in verification["sweeps"].items() if e["contacts"]]},
-        "excluded_from_checks": {} if verification is None else verification["excluded_from_checks"],
+        "excluded_from_checks": m.assembly.excluded_from_checks(),
         "renders": renders or [],
         "files": sorted(str(p.relative_to(m.dir)) for p in m.dir.rglob("*") if p.is_file() and p.suffix in (".step", ".stl", ".dxf", ".glb", ".csv", ".design.json") and "pose_" not in p.name),
     }

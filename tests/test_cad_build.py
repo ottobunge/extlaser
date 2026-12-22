@@ -5,13 +5,14 @@ import math
 import os
 import shutil
 import struct
+from dataclasses import replace
 
 import pytest
 
 from extlaser import cad
 from extlaser.build import Machine
 from extlaser.layout import HOME_ROOM_MM, LEVER_TRAVEL_MM, Spec
-from extlaser.verify import HOME_STRIKERS, placements, ranges
+from extlaser.verify import HOME_STRIKERS, flexible_clearance, placements, ranges
 
 pytestmark = pytest.mark.cad
 
@@ -52,7 +53,10 @@ def test_every_part_has_closed_solids_of_the_intended_size(built):
         assert (machine.dir / "dxf" / f"{name}.dxf").exists() == part.dxf, name
         assert info["volume_cm3"] > 0
         assert info["bodies"] == 1
-        assert all(abs(a - b) < 0.05 for a, b in zip(info["size_mm"], (part.bbox[1][i] - part.bbox[0][i] for i in range(3)), strict=True)), name
+        if part.bbox is not None:
+            assert all(abs(a - b) < 0.05 for a, b in zip(info["size_mm"], (part.bbox[1][i] - part.bbox[0][i] for i in range(3)), strict=True)), name
+        else:
+            assert part.flexible, name
 
 
 @needs_cli
@@ -104,10 +108,10 @@ def test_every_axis_reaches_its_ends_and_nothing_touches_on_the_way(built):
     assert report["poses"] == 14 and report["sweeps"] == 4
     assert report["interferencing_poses"] == [] and report["sweeps_with_contacts"] == []
     detail = json.loads((machine.folder("reports") / "verification.json").read_text())
-    assert set(detail["excluded_from_checks"]) == {"belt_x", "belt_yl", "belt_yr"}
+    assert detail["excluded_from_checks"] == machine.assembly.excluded_from_checks()
     assert summary["summary"]["excluded_from_checks"] == detail["excluded_from_checks"]
     assert detail["support"]["floating"] == []
-    assert detail["support"]["bodies"] == sum(machine.assembly.counts().values()) - 3
+    assert detail["support"]["bodies"] == sum(machine.assembly.counts().values()) - len(detail["excluded_from_checks"])
     homing = detail["homing_room"]
     assert homing["required_mm"] == HOME_ROOM_MM and homing["lever_travel_mm"] == LEVER_TRAVEL_MM
     for axis in "XYZ":
@@ -125,12 +129,44 @@ def test_every_axis_reaches_its_ends_and_nothing_touches_on_the_way(built):
 
 
 @needs_cli
+def test_flexible_routes_seat_and_clear_the_rigid_parts(built):
+    machine, _ = built
+    detail = json.loads((machine.folder("reports") / "verification.json").read_text())
+    flexible = detail["flexible_clearance"]
+    assert flexible["ok"]
+    assert set(flexible["occurrences"]) == set(detail["excluded_from_checks"])
+    for name, result in flexible["occurrences"].items():
+        assert result["nearest"]["distance_mm"] >= flexible["required_mm"] - 1e-6, name
+        assert all(end["seated"] for end in result["ends"]), name
+    for route in machine.layout.service_routes():
+        outer = route.diameter / 2
+        inner = outer - route.wall if route.wall else 0
+        volume = route.length * math.pi * (outer**2 - inner**2) / 1000
+        assert machine.part_info[route.name]["volume_cm3"] == pytest.approx(volume, abs=0.01, rel=0.002), route.name
+
+
+@needs_cli
+def test_flexible_clearance_fails_when_a_hose_is_misplaced(built, monkeypatch):
+    machine, _ = built
+    frame = [replace(o, translate=(0, 0, -25)) if o.name == "water_west" else o for o in machine.assembly.frame]
+    monkeypatch.setattr(machine.assembly, "frame", frame)
+    script = machine.folder("scripts") / "misplaced_hose.json"
+    d = machine.design("misplaced_hose")
+    script.write_text(json.dumps(machine.assembly_script(reports=False)))
+    cad.run_script(script, label="misplaced hose", save=d)
+    report = flexible_clearance(machine, d)
+    assert not report["ok"]
+    result = report["occurrences"]["water_west"]
+    assert not result["ok"] and not any(end["seated"] for end in result["ends"])
+
+
+@needs_cli
 def test_home_rollers_and_interlock_have_their_nominal_clearances(built):
     machine, _ = built
     L = machine.layout
     script = machine.folder("scripts") / "switch_clearances.json"
     commands = []
-    bodies = {occurrence: body for body, occurrence in placements(machine).items()}
+    bodies = {occurrence: body for body, occurrence in placements(machine, include_flexible=True).items()}
     home_tests = [(axis, value, bodies[switch], bodies[striker])
                   for axis, pairs in HOME_STRIKERS.items()
                   for striker, switch in pairs

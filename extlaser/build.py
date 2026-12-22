@@ -49,6 +49,12 @@ class Machine:
         self.layout: Layout = Layout(self.spec)
         self.assembly = Assembly(self.layout)
         self.parts: dict[str, Part] = all_parts(self.layout)
+        placed = [*self.assembly.frame, *(occ for group in self.assembly.groups.values() for occ in group)]
+        flexible = {occ.name for occ in placed if self.parts[occ.part].flexible}
+        rigid = {occ.name for occ in placed} - flexible
+        routes = self.assembly.flexible_routes()
+        if routes.keys() != flexible or any(not route.attached <= rigid for route in routes.values()):
+            raise ValueError("the flexible route registry must name all flexible occurrences and their rigid attachments")
         self.dir = Path(out).resolve() / self.id
         self.part_info: dict[str, dict] = {}
         self.bom: list[dict] = []
@@ -115,16 +121,17 @@ class Machine:
             commands.append(_ground(occ.name))
         return {"title": f"sub_{name}", "commands": commands}
 
-    def assembly_script(self, omit: tuple[str, ...] = (), *, gantry: str = "sub_gantry", reports: bool = True) -> dict:
+    def assembly_script(self, omit: tuple[str, ...] = (), *, subdesigns: dict[str, str] | None = None, reports: bool = True) -> dict:
         """Assemble from saved parts and groups, optionally omitting frame occurrences."""
         cmds = []
+        subdesigns = subdesigns or {}
         for occ in self.assembly.frame:
             if occ.name in omit:
                 continue
             cmds.append(_insert(occ.part, occ.name, occ.translate, occ.rot))
             cmds.append(_ground(occ.name))
         for name, pn, desc in SUBS:
-            source = gantry if name == "gantry" else f"sub_{name}"
+            source = subdesigns.get(name, f"sub_{name}")
             cmds.append({"command": "component.insert_design", "params": {"path": f"../designs/{source}.design.json", "name": name, "structure": True}})
             cmds.append({"command": "component.metadata.set", "params": {"component": name, "part_number": pn, "description": desc}})
         for j in self.assembly.joints():

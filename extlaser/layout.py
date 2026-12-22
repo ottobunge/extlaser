@@ -78,6 +78,106 @@ METER = {
 }
 
 
+# Water barbs and the panel fittings are nominal envelopes. The tube and
+# nozzle suppliers determine the actual termination hardware.
+WATER = {"od": 9.0, "bore": 6.0, "radius": 30.0, "port_inset": 31.0, "port_height": 6.0}
+AIR = {"od": 6.0, "bore": 4.0, "radius": 8.0, "nozzle_z": -17.0, "nozzle_reach": 19.0}
+BULKHEAD = {"hole": 13.0, "shank": 12.0, "flange": 18.0, "flange_t": 3.0, "barb": 11.0}
+# Murrplastik MP15 020 R38 carrier, with a 15 x 20 opening.
+CHAIN = {"radius": 38.0, "width": 28.0, "height": 19.0, "inside_width": 20.0,
+         "inside_height": 15.0, "end_run": 12.0, "lug": 7.0}
+CHAIN_LUG_BORE = 6.5
+
+Point = tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class PathSegment:
+    start: Point
+    end: Point
+    length: float
+    through: Point | None = None
+
+
+def line(start: Point, end: Point) -> PathSegment:
+    return PathSegment(start, end, math.dist(start, end))
+
+
+def rounded_path(points: tuple[Point, ...], radius: float) -> tuple[PathSegment, ...]:
+    """Fillet consecutive straight legs, preserving the end positions and directions."""
+    path = []
+    start = points[0]
+    for prev, corner, nxt in zip(points[:-2], points[1:-1], points[2:], strict=True):
+        a, b = math.dist(prev, corner), math.dist(corner, nxt)
+        incoming = tuple((q - p) / a for p, q in zip(prev, corner, strict=True))
+        outgoing = tuple((q - p) / b for p, q in zip(corner, nxt, strict=True))
+        cosine = sum(u * v for u, v in zip(incoming, outgoing, strict=True))
+        angle = math.acos(max(-1., min(1., cosine)))
+        if angle < 1e-8:
+            continue
+        tangent = radius * math.tan(angle / 2)
+        before = tuple(p - v * tangent for p, v in zip(corner, incoming, strict=True))
+        after = tuple(p + v * tangent for p, v in zip(corner, outgoing, strict=True))
+        if sum((q - p) * u for p, q, u in zip(start, before, incoming, strict=True)) <= 0 or tangent >= b:
+            raise ValueError(f"{radius:g} mm bend does not fit at {corner}")
+        offset = radius * (1 / math.cos(angle / 2) - 1) / (2 * math.sin(angle / 2))
+        middle = tuple(p + (v - u) * offset for p, u, v in zip(corner, incoming, outgoing, strict=True))
+        path.extend((line(start, before), PathSegment(before, after, radius * angle, middle)))
+        start = after
+    return (*path, line(start, points[-1]))
+
+
+@dataclass(frozen=True)
+class TubeRoute:
+    name: str
+    description: str
+    path: tuple[PathSegment, ...]
+    diameter: float
+    wall: float | None
+    colour: str
+    ends: tuple[str, str]
+    group: str | None = None
+
+    @property
+    def length(self) -> float:
+        return sum(segment.length for segment in self.path)
+
+
+@dataclass(frozen=True)
+class DragChain:
+    fixed: Point
+    moving: Point
+    travel: float
+    axis: int
+
+    @property
+    def path(self) -> tuple[PathSegment, ...]:
+        """Run towards the low coordinate, fold up, come back to the carrier.
+
+        At the forward/west limit the return run has the termination allowance;
+        each mm of carriage motion then shifts the arc by half a millimetre.
+        """
+        r = CHAIN["radius"]
+        tangent = self.moving[self.axis] - self.travel / 4 - CHAIN["end_run"]
+        bottom, top, bend = list(self.fixed), list(self.moving), list(self.fixed)
+        bottom[self.axis] = top[self.axis] = tangent
+        bend[self.axis], bend[2] = tangent - r, self.fixed[2] + r
+        low, high, mid = tuple(bottom), tuple(top), tuple(bend)
+        return line(self.fixed, low), PathSegment(low, high, math.pi * r, mid), line(high, self.moving)
+
+    @property
+    def length(self) -> float:
+        return sum(segment.length for segment in self.path)
+
+
+@dataclass(frozen=True)
+class ChainBracket:
+    name: str
+    group: str | None
+    boxes: tuple[tuple[Point, Point], ...]
+    holes: tuple[tuple[Point, float, float, str], ...]
+
+
 def ceil_to(value: float, step: float) -> float:
     """Round up to a multiple of `step` (a hair under a multiple counts as that multiple)."""
     return math.ceil(value / step - 1e-7) * step
@@ -433,6 +533,127 @@ class Layout:
         for y in self.bed_cross_y:
             B((bx0, y - 10.0, zb), RX, NZ)
             B((bx1, y + 10.0, zb), NX, NZ)
+
+    # ------------------------------------------------------------------ services
+    @property
+    def rear_panel_y(self) -> float:
+        return self.y_rear + 20.0
+
+    def chains(self) -> dict[str, DragChain]:
+        x_z = self.z_gt + 8.5
+        y_z = self.z_deck + 19.0
+        lift = 2 * CHAIN["radius"]
+        x_y, y_x = self.y_g0 + 29.4, self.xL - 54.0
+        return {
+            "x": DragChain((self.gx1 - 5.0, x_y, x_z), (0., x_y, x_z + lift), self.X, 0),
+            "y": DragChain((y_x, self.y_rear - 26.0, y_z), (y_x, self.y_g0 + 18.0, y_z + lift), self.Y, 1),
+        }
+
+    def chain_brackets(self) -> list[ChainBracket]:
+        """Bracket material and drillings in the layout frame, including the chain-end pads."""
+        chains = self.chains()
+        half, h, lug = CHAIN["width"] / 2, CHAIN["height"] / 2, CHAIN["lug"]
+        brackets = []
+
+        x, y, z = chains["x"].fixed
+        beam_back = self.y_g0 + 10.
+        z_mount = self.z_gt - 10.
+        brackets.append(ChainBracket("chain_x_fixed", "gantry", (
+            ((x - 14, beam_back, z_mount - 8), (14., 6., 16.)),
+            ((x - 14, beam_back + 6, z_mount - 8), (14., 6., 6.)),
+            ((x - 7, beam_back + 12, z_mount - 8), (14., 4., 6.)),
+            ((x, beam_back + 16, z_mount - 8), (lug, y - beam_back - 10, 6.)),
+            ((x, y - 6, z_mount - 2), (lug, 12., z - h - z_mount + 2)),
+            ((x, y - half, z - h), (lug, 2 * half, 2 * h)),
+        ), (((x - 7, beam_back - 1, z_mount), 8., 4.5, "Y"),
+            ((x - 1, y, z), lug + 2, CHAIN_LUG_BORE, "X"))))
+
+        x, y, z = chains["x"].moving
+        shelf_back, shelf_z = self.y_g0 - 23., self.z_beam - 18.
+        arm_top = max(z - h + 5, shelf_z + 4)
+        brackets.append(ChainBracket("chain_x_moving", "head", (
+            ((x, shelf_back - 4.5, shelf_z), (14., 4.5, arm_top - shelf_z)),
+            ((x, shelf_back, z - h), (lug, y - half - shelf_back, arm_top - z + h)),
+            ((x, y - half, z - h), (lug, 2 * half, 2 * h)),
+        ), (((x + 10., shelf_back - 2.25, shelf_z - 1), arm_top + 2 - shelf_z, 3.4, "Z"),
+            ((x - 1, y, z), lug + 2, CHAIN_LUG_BORE, "X"))))
+
+        x, y, z = chains["y"].fixed
+        seat_x = max(x, -self.Lx_in / 2 + 11.)
+        seat_y = self.y_rear + 10.
+        seat_z = self.z_mid + 20.
+        brackets.append(ChainBracket("chain_y_fixed", None, (
+            ((seat_x - 8, seat_y - 4, seat_z), (16., 9., self.z_deck + 7 - seat_z)),
+            ((x - 8, y, self.z_deck + 1), (seat_x - x + 16., self.y_rear - y - 10, 6.)),
+            ((seat_x - 8, self.y_rear - 10, self.z_deck + 1), (16., seat_y - self.y_rear + 6, 6.)),
+            ((x - 8, y, self.z_deck + 7), (16., lug, z - h - self.z_deck - 7)),
+            ((x - half, y, z - h), (2 * half, lug, 2 * h)),
+        ), (((seat_x, seat_y, seat_z - 1), self.z_deck + 9 - seat_z, 4.5, "Z"),
+            ((x, y - 1, z), lug + 2, CHAIN_LUG_BORE, "Y"))))
+
+        x, y, z = chains["y"].moving
+        plate_z = self.z_yblock + 6.
+        plate_x = self.xL - 40.
+        brackets.append(ChainBracket("chain_y_moving", "gantry", (
+            ((plate_x, y, plate_z), (14., lug, z - h + 5 - plate_z)),
+            ((x, y, z - h), (plate_x - x, lug, 5.)),
+            ((x - half, y, z - h), (2 * half, lug, 2 * h)),
+        ), (((plate_x + 7, y + 1, plate_z - 1), z - h + 7 - plate_z, 3.4, "Z"),
+            ((x, y - 1, z), lug + 2, CHAIN_LUG_BORE, "Y"))))
+        return brackets
+
+    def water_ports(self) -> tuple[Point, Point]:
+        z = self.z_beam + self.r + WATER["port_height"]
+        inset = WATER["port_inset"]
+        return ((self.x_out + inset, self.y_tube, z), (self.x_hv - inset, self.y_tube, z))
+
+    def bulkheads(self) -> dict[str, tuple[Point, str]]:
+        y = self.rear_panel_y
+        water_z = self.water_ports()[0][2] + 1.5 + WATER["radius"]
+        ax, _, az = self.chains()["y"].fixed
+        return {
+            **{f"water_bulkhead_{side}": ((p[0], y, water_z), "water")
+               for side, p in zip(("west", "east"), self.water_ports(), strict=True)},
+            "air_bulkhead": ((ax + 18.0, y, az), "air"),
+        }
+
+    def service_routes(self) -> list[TubeRoute]:
+        """Home-pose paths. Chain interiors carry the unpictured portions of the air hose."""
+        routes = []
+        wall = (WATER["od"] - WATER["bore"]) / 2
+        for side, start in zip(("west", "east"), self.water_ports(), strict=True):
+            name = f"water_bulkhead_{side}"
+            (x, y, z), _ = self.bulkheads()[name]
+            end = (x, y - BULKHEAD["barb"], z)
+            path = rounded_path((start, (x, start[1], z), end), WATER["radius"])
+            routes.append(TubeRoute(f"water_{side}", f"Cooling water hose, {side} run", path,
+                                    WATER["od"], wall, "#3098c9", ("laser_tube", name)))
+
+        chains = self.chains()
+        lug = CHAIN["lug"]
+        (ax, ay, az), _ = self.bulkheads()["air_bulkhead"]
+        yx, yy, yz = chains["y"].fixed
+        y_end = (yx, yy + lug, yz)
+        y_elbow = yy + lug + 9.5
+        air_rear = ((ax, ay - BULKHEAD["barb"], az), (ax, y_elbow, az), (yx, y_elbow, yz), y_end)
+        yx, yy, yz = chains["y"].moving
+        xx, xy, xz = chains["x"].fixed
+        crossover_y, crossover_z, crossover_x = self.y_g0 + 58., xz + 22., xx + 31.
+        air_bridge = ((yx, yy + lug, yz), (yx, crossover_y, yz),
+                      (yx, crossover_y, crossover_z), (crossover_x, crossover_y, crossover_z),
+                      (crossover_x, xy, xz), (xx + lug, xy, xz))
+        hx, hy, hz = chains["x"].moving
+        nz = self.z_lens0 + AIR["nozzle_z"]
+        air_head = ((hx + lug, hy, hz), (hx + 54., hy, hz), (hx + 54., self.y_beam0, hz),
+                    (hx + 54., self.y_beam0, nz), (AIR["nozzle_reach"], self.y_beam0, nz))
+        for name, points, ends, group in (
+            ("air_rear", air_rear, ("air_bulkhead", "chain_y_fixed"), None),
+            ("air_bridge", air_bridge, ("chain_y_moving", "chain_x_fixed"), "gantry"),
+            ("air_head", air_head, ("chain_x_moving", "nozzle"), "head"),
+        ):
+            routes.append(TubeRoute(name, "Air-assist hose", rounded_path(points, AIR["radius"]),
+                                    AIR["od"], (AIR["od"] - AIR["bore"]) / 2, "#e07f40", ends, group))
+        return routes
 
     # ------------------------------------------------------------------ panels
     @property

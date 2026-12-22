@@ -94,6 +94,17 @@ class Script:
     def cyl(self, name: str, base: Point, height: Expr, diameter: Expr, axis: str = "Z") -> None:
         self.add("solid.cylinder", body_name=name, base=_pt(*base), height=height, diameter=diameter, axis=axis)
 
+    def path3d(self, name: str, segments) -> list[str]:
+        """Draw ordered lines and exact circular arcs in a fresh 3D sketch."""
+        self.add("sketch.create3d", name=name)
+        for seg in segments:
+            if seg.through is None:
+                self.add("sketch.line3d", points=[seg.start, seg.end])
+            else:
+                self.add("sketch.arc3d", start=seg.start, through=seg.through, end=seg.end)
+        self.add("sketch.finish")
+        return [f"w{i}" for i in range(1, len(segments) + 1)]
+
     # --- booleans -----------------------------------------------------------
     def join(self, target: str, tools: Iterable[str], touching: str = ONE_BODY) -> None:
         tools = [t for t in tools if t != target]

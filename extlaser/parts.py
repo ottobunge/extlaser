@@ -10,7 +10,23 @@ import math
 from dataclasses import dataclass
 
 from .dsl import ROT, Script
-from .layout import AZ15, BRACKET, FOOT, KW12, METER, RAIL_BLOCK_LENGTH, STOP_CAM, Layout
+from .layout import (
+    AIR,
+    AZ15,
+    BRACKET,
+    BULKHEAD,
+    CHAIN,
+    FOOT,
+    KW12,
+    METER,
+    RAIL_BLOCK_LENGTH,
+    STOP_CAM,
+    WATER,
+    ChainBracket,
+    DragChain,
+    Layout,
+    TubeRoute,
+)
 
 # Colours (appearance.assign takes "#rrggbb").
 PLY = "#d9b98a"
@@ -53,6 +69,7 @@ class Part:
     dxf: bool = False
     bbox: tuple | None = None  # expected local bounding box, for the tests
     material: str = ""
+    flexible: bool = False
 
     @property
     def file(self) -> str:
@@ -88,7 +105,7 @@ def solid_material(material: str) -> str | None:
     return None
 
 
-def _part(name, title, kind, pn, desc, s, body, colour, stl=False, dxf=False, bbox=None, material="") -> Part:
+def _part(name, title, kind, pn, desc, s, body, colour, stl=False, dxf=False, bbox=None, material="", flexible=False) -> Part:
     """Finish a part's script: its body named after the part, weighed, coloured, and its metadata."""
     s.add("body.rename", body=body, name=name)
     lib = solid_material(material)
@@ -96,7 +113,7 @@ def _part(name, title, kind, pn, desc, s, body, colour, stl=False, dxf=False, bb
         s.add("material.assign", bodies=[name], material=lib)
     s.colour([name], colour)
     s.meta(pn, desc)
-    return Part(name, title, kind, pn, desc, s.as_dict(), stl=stl, dxf=dxf, bbox=bbox, material=material)
+    return Part(name, title, kind, pn, desc, s.as_dict(), stl=stl, dxf=dxf, bbox=bbox, material=material, flexible=flexible)
 
 
 # ---------------------------------------------------------------- stock extrusion
@@ -222,7 +239,7 @@ def timing_belt_x(L: Layout) -> Part:
     s.join("rear", ["west", "east", "front_w", "front_e"])
     return _part("belt_x", "X timing belt", "purchased", "PUR-BELT6-X",
                  f"GT2 open belt 6 mm, X cut length {L.belt_length:g} mm",
-                 s, "rear", BLACK, bbox=((-half - outer, -outer, -w / 2), (half + outer, outer, w / 2)))
+                 s, "rear", BLACK, flexible=True, bbox=((-half - outer, -outer, -w / 2), (half + outer, outer, w / 2)))
 
 
 def timing_belt_y(L: Layout) -> Part:
@@ -246,7 +263,7 @@ def timing_belt_y(L: Layout) -> Part:
     s.join("passing", ["idler_end", "motor_end", "clamped_front", "clamped_rear"])
     return _part("belt_y", "Y timing belt", "purchased", "PUR-BELT6",
                  f"GT2 open belt 6 mm, Y cut length {L.belt_length_y:g} mm each",
-                 s, "passing", BLACK, bbox=((-outer, -outer, -w / 2), (span + outer, outer, w / 2)))
+                 s, "passing", BLACK, flexible=True, bbox=((-outer, -outer, -w / 2), (span + outer, outer, w / 2)))
 
 
 def mgn12_rail(length: float) -> Part:
@@ -283,7 +300,12 @@ def laser_tube(L: Layout) -> Part:
     s.cyl("cathode", (0, 0, 0), 21.0, "DIA / 2", axis="X")
     s.cyl("anode", ("LEN - 21 mm", 0, 0), 21.0, "DIA / 2", axis="X")
     s.join("glass", ["cathode", "anode"])
-    return _part(f"laser_tube_{w}w", "CO2 laser tube", "purchased", f"PUR-TUBE-{w}W", desc, s, "glass", GLASS, bbox=((0.0, -D / 2, -D / 2), (T, D / 2, D / 2)), material="glass")
+    for label, x in zip(("west", "east"), (p[0] - L.x_out for p in L.water_ports()), strict=True):
+        s.cyl(label, (x, 0, L.r - 2.), WATER["port_height"] + 2., WATER["bore"])
+    s.join("glass", ["west", "east"])
+    return _part(f"laser_tube_{w}w", "CO2 laser tube", "purchased", f"PUR-TUBE-{w}W", desc, s, "glass", GLASS,
+                 bbox=((0., -L.r, -L.r), (T, L.r, L.r + WATER["port_height"])), material="glass")
+
 
 
 def _turns(name, title, pn, desc, pieces, bores=(), colour=STEEL, material="steel", bbox=None, params=None) -> Part:
@@ -314,11 +336,15 @@ def air_nozzle() -> Part:
 
     A 15.8 mm spigot reaches 7 mm up into the lens tube's 16 mm bore: the nozzle hangs from the tube.
     """
+    reach, z = AIR["nozzle_reach"], AIR["nozzle_z"]
     return _turns(
-        "air_nozzle", "Air nozzle", "PUR-NOZZLE", "Air-assist nozzle, tip 47.8 mm below the lens centre",
-        [("a", (0, 0, -20), 8.0, 14.0, "Z"), ("s", (0, 0, -13), 7.0, 15.8, "Z"), ("b", (0, 0, -34), 14.0, 8.0, "Z"), ("c", (0, 0, -47.8), 13.8, 5.0, "Z")],
-        bores=[((0, 0, -48.5), 38.0, 3.0, "Z")], colour=BRASS, material="brass", bbox=((-7.9, -7.9, -47.8), (7.9, 7.9, -6.0)),
+        "air_nozzle", "Air nozzle", "PUR-NOZZLE", "Air-assist nozzle with 4 mm hose barb",
+        [("a", (0, 0, -20), 8.0, 14.0, "Z"), ("s", (0, 0, -13), 7.0, 15.8, "Z"), ("b", (0, 0, -34), 14.0, 8.0, "Z"),
+         ("c", (0, 0, -47.8), 13.8, 5.0, "Z"), ("air_barb", (5.0, 0, z), reach - 5.0, AIR["bore"], "X")],
+        bores=[((0, 0, -48.5), 38.0, 3.0, "Z"), ((0, 0, z), reach + 1, 2.5, "X")],
+        colour=BRASS, material="brass", bbox=((-7.9, -7.9, -47.8), (reach, 7.9, -6.0)),
     )
+
 
 
 def t8_screw(L: Layout) -> Part:
@@ -1076,6 +1102,70 @@ def tube_current_meter() -> Part:
     return part
 
 
+# ---------------------------------------------------------------- services
+def bulkhead(L: Layout, service: str) -> Part:
+    """Straight through-panel union, origin on the inner sheet face, Y out."""
+    f, t = BULKHEAD, L.panel_t
+    hose = WATER if service == "water" else AIR
+    b, flange, d = f["barb"], f["flange_t"], f["flange"]
+    span = t + 2 * b
+    return _turns(
+        f"{service}_bulkhead", f"{service.capitalize()} bulkhead union", f"PUR-{service.upper()}-BULKHEAD",
+        f"Brass bulkhead union for {hose['bore']:g} mm bore hose, {f['hole']:g} mm hole",
+        [("shank", (0, 0, 0), t, f["shank"], "Y"),
+         ("inner_flange", (0, -flange, 0), flange, d, "Y"),
+         ("outer_flange", (0, t, 0), flange, d, "Y"),
+         ("inner_barb", (0, -b, 0), b - flange, hose["bore"], "Y"),
+         ("outer_barb", (0, t + flange, 0), b - flange, hose["bore"], "Y")],
+        bores=[((0, -b - 1, 0), span + 2, hose["bore"] - 2., "Y")],
+        colour=BRASS, material="brass", bbox=((-d / 2, -b, -d / 2), (d / 2, t + b, d / 2)),
+    )
+
+
+def service_tube(route: TubeRoute) -> Part:
+    """One visible length of flexible tubing, laid out in world coordinates."""
+    s = Script(route.description)
+    path = s.path3d("route", route.path)
+    s.add("solid.pipe", path_sketch="route", path=path, diameter=route.diameter,
+          wall=route.wall, body_name="tube")
+    desc = f"{route.description}, {route.diameter:g} mm OD, {route.length / 1000:.3f} m modelled"
+    return _part(route.name, s.title, "purchased", f"ROUTE-{route.name.upper().replace('_', '-')}",
+                 desc, s, "tube", route.colour, flexible=True)
+
+
+def drag_chain(axis: str, chain: DragChain) -> Part:
+    """Sweep the hollow envelope of the chain links around the return bend."""
+    name = f"chain_{axis}"
+    desc = f"{axis.upper()} drag chain, 15 x 20 mm inside, R38, {chain.length:.1f} mm"
+    s = Script(desc)
+    path = s.path3d("route", chain.path)
+    w, h = CHAIN["width"] / 2, CHAIN["height"] / 2
+    wi, hi = CHAIN["inside_width"] / 2, CHAIN["inside_height"] / 2
+    across = (0, 1, 0) if axis == "x" else (-1, 0, 0)
+    s.add("sketch.create", name="section", plane={"origin": chain.fixed, "x_dir": across, "y_dir": (0, 0, 1)})
+    s.sketch_rect((-w, -h), (w, h))
+    s.sketch_rect((-wi, -hi), (wi, hi))
+    s.add("sketch.finish")
+    s.add("solid.sweep", sketch="section", path_sketch="route", path=path, profiles=[{"point": (w - 1, 0)}],
+          body_name="chain")
+    return _part(name, s.title, "purchased", f"PUR-CHAIN-{axis.upper()}", desc, s, "chain", BLACK,
+                 material="electronics", flexible=True)
+
+
+def chain_bracket(bracket: ChainBracket) -> Part:
+    """Printed end bracket with a cable exit and a hole on its mounting face."""
+    title = bracket.name.replace("_", " ").capitalize() + " bracket"
+    s = Script(title)
+    for i, (start, size) in enumerate(bracket.boxes):
+        s.box(f"pad_{i}", start, size)
+    s.join("pad_0", [f"pad_{i}" for i in range(1, len(bracket.boxes))])
+    for start, depth, bore, axis in bracket.holes:
+        s.cut_cyl("pad_0", start, depth, bore, axis=axis)
+    lo = tuple(min(p[i] for p, _ in bracket.boxes) for i in range(3))
+    hi = tuple(max(p[i] + size[i] for p, size in bracket.boxes) for i in range(3))
+    return _printed(bracket.name, title, f"PRN-{bracket.name.upper().replace('_', '-')}", title, s, "pad_0", (lo, hi))
+
+
 # ---------------------------------------------------------------- sheet parts
 def merge_rects(rects: list, eps: float = 1e-6) -> list:
     """Bounding boxes of the clusters of rectangles that overlap or touch (solidcraft-cli needs disjoint openings)."""
@@ -1310,10 +1400,11 @@ def panels(L: Layout) -> list[Part]:
         )
     )
 
-    # Rear: local x runs with world x; local y = world z.
+    # Rear: local x runs against world x; local y = world z.
     rh = [(x, y, 4.5) for x, y in fix["rear"]]
     rh.append((Lo / 2, zd + 45.0, 102.0))  # exhaust flange
     rh.append((Lo - Li / 2 - 80.0, 60.0, 30.0))  # mains gland
+    rh += [(Lo / 2 - x, z, BULKHEAD["hole"]) for (x, _, z), _ in L.bulkheads().values()]
     out.append(panel("rear_panel", "Rear panel", "PNL-REAR", "Rear panel with the exhaust flange", Lo, H, holes=rh, t=t, material=f"{t:g} mm plywood"))
 
     # Sides: local x runs rear to front (left) or front to rear (right); local y = world z.
@@ -1364,6 +1455,10 @@ def all_parts(L: Layout) -> dict[str, Part]:
         belt_clamp(L), y_belt_clamp(L), motor_tower(L), m1_tower(L),
         mirror_mount_v(), mirror_mount_45(), head_carrier(L), lens_carriage(L), m2_bracket(L),
         tube_cradle(L), door_hinge_frame(), door_hinge_leaf(), bed_hanger(L), panel_holder(),
+        bulkhead(L, "water"), bulkhead(L, "air"),
+        *(drag_chain(axis, chain) for axis, chain in L.chains().items()),
+        *(chain_bracket(bracket) for bracket in L.chain_brackets()),
+        *(service_tube(route) for route in L.service_routes()),
         *panels(L),
     ]
     for p in made:

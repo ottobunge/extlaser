@@ -97,9 +97,9 @@ against the bearing inner races so tightening the axles leaves the idlers
 free to spin. Match the pedestal's 5.2 mm insert bore to the selected M5
 insert's installation diameter.
 
-Each belt is one rigid solid at the home pose. Travel and support
-verification omit the three belt occurrences, as recorded in
-`reports/summary.json` and `reports/verification.json`.
+Each belt is one solid at the home pose. The belt clearances are measured
+outside their clamp, pulley and idler assemblies. The drive mounts, axles
+and motors are part of those assemblies.
 
 ## The optics
 
@@ -232,6 +232,35 @@ firing when the door opens, with axis motion remaining available. The CAD
 shows the mounting geometry only.
 [AZ15 mounting instructions](https://products.schmersal.com/en_US/az-15-zvk-m16-101152787)
 
+## Services
+
+The 6 mm bore × 9 mm OD silicone coolant hoses rise from the tube's
+nominal upward barbs and turn on a 30 mm radius to brass bulkhead unions
+at the rear. The two unions sit at the corresponding ends of the tube.
+The bulkhead model assumes a 12 mm barrel in a 13 mm panel hole. Select
+the hose and union adapters to match the supplied tube and chiller.
+
+The 4 mm bore × 6 mm OD air hose enters through a low rear bulkhead.
+It follows the left Y chain and crosses behind the gantry to the fixed
+end of the X chain. The final section runs from the moving X bracket to
+a side barb on the air nozzle. The 15.8 mm nozzle spigot fits into the
+lens tube. The CAD assumes a 4 mm hose barb on the nozzle's side.
+
+The chains use the Murrplastik MP15 020 R38 envelope, 15 × 20 mm inside
+and 19 × 28 mm outside. Both fold upward with their fixed ends low and their moving
+ends high. The fixed brackets use T-nuts at the rear frame and the rear
+face of the beam. The moving brackets fasten to the left Y joint plate
+and the head carrier. Fit the selected chains' end hardware to the
+printed brackets, and check clearance and strain relief through travel.
+The chain envelopes stand in for the hose inside them. Hose lengths in
+the BOM include the chain runs and exclude the lengths outside the frame.
+The chiller and the air pump sit outside the machine.
+
+The belts, hoses and chains are excluded from rigid interference,
+travel and support checks because they are modelled once at the home
+pose. The verification report checks both end seats to 0.6 mm and
+clearance of at least 3 mm from unrelated rigid parts at that pose.
+
 ## The electronics bay
 
 Three boxes stand on the base panel and take the first free floor area in this
@@ -301,7 +330,7 @@ on it, which is the point of generating the machine.
   spacers, washers and nuts, and meter clamp nuts also have placed geometry.
 * **T-slots** in the extrusion are a simplified profile: a 6.2 mouth and an
   8 mm channel; it stands in for the real T and is narrower than a T-nut.
-* **Wiring, hose and ducting** are listed to buy and not placed.
+* **Wiring and ducting** are listed to buy. The hoses and drag chains have representative routes.
 * **The honeycomb** is a solid block; the controller and PSUs are boxes.
 * **The window pane** is drawn as an opaque tinted sheet: the pictures do not
   show the chamber through it.

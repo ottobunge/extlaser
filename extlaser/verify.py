@@ -1,6 +1,6 @@
 """Checks on the built assembly: does each axis travel its full range, and does anything hit anything on the way.
 
-Three questions are put to the CAD kernel, each answered with the exact solids:
+The CAD kernel answers each check using the modelled solids:
 
 * travel: driven to each end, does a moving group move exactly as far as the
   joint says, and no further (no contact stopping it short)?
@@ -12,6 +12,8 @@ Three questions are put to the CAD kernel, each answered with the exact solids:
   can still float: a motor 2 mm above its tower passes the other checks.
   `inspect.clearance` lists every pair of bodies nearer than a washer, and
   a body joined to nothing by that list hangs in the air.
+* flexible clearance: are the modelled ends seated, and are the representative
+  routes clear of unrelated rigid parts at home?
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import cad
-from .assembly import HOME_BELTS, SUBS
+from .assembly import SUBS
 from .layout import HOME_ROOM_MM, LEVER_TRAVEL_MM
 from .parts import kw12_switch
 
@@ -37,7 +39,9 @@ STEP = {"Y": 10.0, "X": 10.0, "Z": 5.0, "door": 5.0}
 # Two bodies this close, or nearer, are taken to be fastened together.  Nothing
 # that joins two modelled bodies is thicker than the washer under an idler.
 CONTACT_MM = 0.6
-BELT_EXCLUSION = "Flexible belt represented by rigid home-pose geometry"
+FLEXIBLE_CLEARANCE_MM = 3.0
+END_PROBE_RADIUS_MM = 0.02
+CAD_TOLERANCE_MM = 1e-6
 ROOM_SEARCH_MM = 60.0
 HOME_STRIKERS = {
     "X": [("clamp_w", "limit_x")], "Y": [("joint_plate_l", "limit_y"), ("joint_plate_r", "limit_yr")],
@@ -45,7 +49,7 @@ HOME_STRIKERS = {
 }
 
 
-def placements(machine: Machine) -> dict[str, str]:
+def placements(machine: Machine, *, include_flexible: bool = False) -> dict[str, str]:
     """The kernel's body name for each placement: a part's own name for its first placement, then "name (k)".
 
     Bodies are numbered in the order the assembly places them: the frame first, then each moving group.
@@ -53,8 +57,9 @@ def placements(machine: Machine) -> dict[str, str]:
     asm = machine.assembly
     out: dict[str, str] = {}
     seen: dict[str, int] = {}
+    omit = () if include_flexible else asm.flexible_routes()
     for occ in [*asm.frame, *(o for name, *_ in SUBS for o in asm.groups[name])]:
-        if occ.name in HOME_BELTS:
+        if occ.name in omit:
             continue
         k = seen[occ.part] = seen.get(occ.part, 0) + 1
         out[occ.part if k == 1 else f"{occ.part} ({k})"] = occ.name
@@ -141,10 +146,79 @@ def _room_assembly(script: dict) -> dict:
     return {**script, "commands": commands}
 
 
+def _flexible_result(nearest: dict | None, ends: list[dict], complete: bool) -> dict:
+    """Apply the clearance and seating criteria to one route's measurements."""
+    for end in ends:
+        end["seated"] = (end["gap_mm"] is not None and end["gap_mm"] <= CONTACT_MM + CAD_TOLERANCE_MM
+                         and end["probe_on_end"])
+    ok = (complete and nearest is not None
+          and nearest["distance_mm"] >= FLEXIBLE_CLEARANCE_MM - CAD_TOLERANCE_MM
+          and all(end["seated"] for end in ends))
+    if nearest is not None:
+        nearest = {**nearest, "distance_mm": round(nearest["distance_mm"], 6)}
+    for end in ends:
+        if end["gap_mm"] is not None:
+            end["gap_mm"] = round(end["gap_mm"], 6)
+    return {"ok": ok, "complete": complete, "nearest": nearest, "ends": ends}
+
+
+def flexible_clearance(machine: Machine, design: Path | None = None) -> dict:
+    """Measure each flexible route against rigid parts in the complete home-pose design.
+
+    A small witness at each end is checked both against the actual route and
+    against its seat. This distinguishes the two ends of a Y belt in one
+    clamp, or a mid-route contact with a fitting, from an end seated there.
+    """
+    routes = machine.assembly.flexible_routes()
+    bodies = placements(machine, include_flexible=True)
+    by_occurrence = {o: b for b, o in bodies.items()}
+    rigids = set(by_occurrence) - routes.keys()
+    commands = []
+    for name, route in routes.items():
+        body = by_occurrence[name]
+        against = [by_occurrence[o] for o in sorted(rigids - route.attached)]
+        commands.append({"command": "inspect.clearance", "params": {"bodies": [body], "against": against, "nearest": 1}})
+    pairs = []
+    for name, route in routes.items():
+        for i, (attachment, point) in enumerate(route.ends):
+            probe = f"witness_{name}_{i}"
+            commands.append({"command": "solid.sphere", "params": {
+                "body_name": probe, "center": point, "radius": END_PROBE_RADIUS_MM,
+            }})
+            pairs.extend(([probe, by_occurrence[attachment]], [probe, by_occurrence[name]]))
+    commands.append({"command": "inspect.clearance", "params": {"pairs": pairs, "nearest": 2}})
+    script = machine.folder("scripts") / "flexible_clearance.json"
+    script.write_text(json.dumps({"title": "Flexible clearance at home", "commands": commands}))
+    results = cad.run_script(script, label="flexible clearance", inp=design or machine.design(machine.id))["results"]
+    if len(results) != len(commands):
+        raise RuntimeError("flexible clearance: missing CAD results")
+    witnesses = results[-1]
+    measured = {}
+    for (name, route), result in zip(routes.items(), results[:len(routes)], strict=True):
+        nearest = next(iter(result["nearest"].get(by_occurrence[name], [])), None)
+        closest = {"occurrence": bodies[nearest["body"]], "distance_mm": nearest["distance_mm"]} if nearest else None
+        complete = not any(r["unchecked_count"] or r["truncated"] for r in (result, witnesses))
+        ends = []
+        for i, (attachment, _) in enumerate(route.ends):
+            neighbors = {n["body"]: n["distance_mm"] for n in witnesses["nearest"].get(f"witness_{name}_{i}", [])}
+            gap = neighbors.get(by_occurrence[attachment])
+            ends.append({"occurrence": attachment, "gap_mm": None if gap is None else gap + END_PROBE_RADIUS_MM,
+                         "probe_on_end": neighbors.get(by_occurrence[name], float("inf")) <= CAD_TOLERANCE_MM})
+        measured[name] = _flexible_result(closest, ends, complete)
+    return {"ok": all(entry["ok"] for entry in measured.values()),
+            "required_mm": FLEXIBLE_CLEARANCE_MM, "seat_within_mm": CONTACT_MM, "occurrences": measured}
+
+
 def homing_room(machine: Machine, budget_s: int = 300) -> dict:
-    """Sweep outward from each software limit in a temporary assembly with extended joints."""
+    """Sweep out from each software limit with extended joints and no flexible parts.
+
+    Flexible paths only describe the home pose and have their own check.
+    """
     scripts = machine.folder("scripts")
-    temporary = ("kw12_housing", "kw12_lever", "sub_gantry_room", "sub_head_room", "homing_room")
+    omitted = tuple(machine.assembly.flexible_routes())
+    subdesigns = {group: f"sub_{group}_room" for group, *_ in SUBS
+                  if group in ("gantry", "head") or any(o.name in omitted for o in machine.assembly.groups[group])}
+    temporary = ("kw12_housing", "kw12_lever", *subdesigns.values(), "homing_room")
     design = machine.design("homing_room")
 
     def run(label, script, *, save=None, inp=None):
@@ -156,14 +230,13 @@ def homing_room(machine: Machine, budget_s: int = 300) -> dict:
         for piece in ("housing", "lever"):
             part = kw12_switch(piece)
             run(part.name, part.script, save=machine.design(part.name))
-        for group in ("gantry", "head"):
-            label = f"sub_{group}_room"
-            script = machine.subassembly_script(group, omit=HOME_BELTS)
+        for group, label in subdesigns.items():
+            script = machine.subassembly_script(group, omit=omitted)
             run(label, _room_assembly(script), save=machine.design(label))
-        script = machine.assembly_script(omit=HOME_BELTS, gantry="sub_gantry_room", reports=False)
+        script = machine.assembly_script(omit=omitted, subdesigns=subdesigns, reports=False)
         run("homing_room", _room_assembly(script), save=design)
 
-        static = [o.name for o in machine.assembly.frame if o.name not in HOME_BELTS]
+        static = [o.name for o in machine.assembly.frame if o.name not in omitted]
         static += [f"{name}_lever" for _, name in HOME_STRIKERS["Y"]]
         moving = {"X": ["head", "lens"], "Y": ["gantry", "head", "lens"], "Z": ["lens"]}
         report: dict = {"required_mm": HOME_ROOM_MM, "lever_travel_mm": LEVER_TRAVEL_MM, "search_mm": ROOM_SEARCH_MM}
@@ -199,33 +272,37 @@ def homing_room(machine: Machine, budget_s: int = 300) -> dict:
 
 
 def verify(machine: Machine, budget_s: int = 300) -> dict:
-    """Run the checks on the assembly's rigid parts and return what was found."""
-    gantry = "sub_gantry_checks"
+    """Check rigid parts through travel and flexible parts at their modelled pose."""
+    omitted = tuple(machine.assembly.flexible_routes())
+    subdesigns = {group: f"sub_{group}_checks" for group, occurrences in machine.assembly.groups.items()
+                  if any(o.name in omitted for o in occurrences)}
     design = machine.design(f"{machine.id}_checks")
     scripts = machine.folder("scripts")
     try:
-        for label, script, output in (
-            (gantry, machine.subassembly_script("gantry", omit=HOME_BELTS), machine.design(gantry)),
-            ("assembly_checks", machine.assembly_script(omit=HOME_BELTS, gantry=gantry, reports=False), design),
-        ):
+        for group, label in subdesigns.items():
             path = scripts / f"{label}.json"
-            path.write_text(json.dumps(script))
-            cad.run_script(path, label=label, save=output)
+            path.write_text(json.dumps(machine.subassembly_script(group, omit=omitted)))
+            cad.run_script(path, label=label, save=machine.design(label))
+        path = scripts / "assembly_checks.json"
+        path.write_text(json.dumps(machine.assembly_script(omit=omitted, subdesigns=subdesigns, reports=False)))
+        cad.run_script(path, label="assembly checks", save=design)
         room = homing_room(machine, budget_s)
         report = _verify(machine, design, budget_s)
         report["homing_room"] = room
-        report["ok"] &= all(end["ok"] for axis in AXIS for end in room[axis].values())
+        report["flexible_clearance"] = flexible_clearance(machine)
+        report["ok"] &= all(end["ok"] for axis in AXIS for end in room[axis].values()) and report["flexible_clearance"]["ok"]
         return report
     finally:
         design.unlink(missing_ok=True)
-        machine.design(gantry).unlink(missing_ok=True)
+        for label in subdesigns.values():
+            machine.design(label).unlink(missing_ok=True)
 
 
 def _verify(machine: Machine, design: Path, budget_s: int) -> dict:
     L = machine.layout
     scripts = machine.folder("scripts")
     report: dict = {"ok": True, "poses": {}, "sweeps": {}, "support": {},
-                    "excluded_from_checks": dict.fromkeys(HOME_BELTS, BELT_EXCLUSION)}
+                    "excluded_from_checks": machine.assembly.excluded_from_checks()}
 
     def run(script: dict, label: str) -> list:
         path = scripts / f"{label}.json"

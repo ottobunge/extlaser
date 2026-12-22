@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass
 
 from .dsl import ROT, axis_angle
-from .layout import AZ15, FOOT, METER, Layout, ceil_to
+from .layout import AIR, AZ15, CHAIN, FOOT, METER, WATER, Layout, Point, ceil_to
 
 C45 = math.sqrt(0.5)
 
@@ -53,7 +53,18 @@ SUBS = (
     ("door", "ASM-DOOR", "Door with its window and hinge leaves"),
 )
 
-HOME_BELTS = ("belt_x", "belt_yl", "belt_yr")
+FLEXIBLE_REASON = "flexible or compliant part: representative home-pose route"
+
+
+@dataclass(frozen=True)
+class FlexibleRoute:
+    """End witnesses on the material of the route, and other drive mates it runs on."""
+    ends: tuple[tuple[str, Point], tuple[str, Point]]
+    drive_mates: tuple[str, ...] = ()
+
+    @property
+    def attached(self) -> set[str]:
+        return {name for name, _ in self.ends}.union(self.drive_mates)
 
 
 class Assembly:
@@ -80,6 +91,44 @@ class Assembly:
         for o in [*self.frame, *(x for g in self.groups.values() for x in g)]:
             out[o.part] = out.get(o.part, 0) + 1
         return out
+
+    def flexible_routes(self) -> dict[str, FlexibleRoute]:
+        """Every flexible occurrence, its end seats and any drive assembly it engages."""
+        L = self.L
+        x_edge = L.head_half - L.clamp_end_offset
+        x_y, x_z = L.y_g0 + L.run_y[0], L.z_belt_x
+        routes = {"belt_x": FlexibleRoute(
+            (("clamp_w", (-x_edge, x_y, x_z + L.belt_width / 2)),
+             ("clamp_e", (x_edge, x_y, x_z + L.belt_width / 2))),
+            ("x_idler", "x_idler_axle", "x_idler_mount", "x_pulley", "x_motor", "x_motor_mount"),
+        )}
+        clamp_y = L.y_g0 + L.clamp_y
+        for side, x in zip("lr", L.x_motor, strict=True):
+            ends = tuple((f"yclamp_{side}", (x - L.belt_pitch_r, clamp_y + sign * L.y_clamp_web / 2, L.z_belt_y))
+                         for sign in (-1, 1))
+            routes[f"belt_y{side}"] = FlexibleRoute(
+                ends, tuple(f"{part}_{side}" for part in ("idler", "idler_axle", "pedestal", "pulley", "motor", "tower")),
+            )
+        for axis, chain in L.chains().items():
+            ends = tuple((f"chain_{axis}_{end}", (x, y, z + (CHAIN["height"] + CHAIN["inside_height"]) / 4))
+                         for end, (x, y, z) in (("fixed", chain.fixed), ("moving", chain.moving)))
+            routes[f"chain_{axis}"] = FlexibleRoute(ends)
+        for route in L.service_routes():
+            start, end = route.path[0].start, route.path[-1].end
+            # At a barb the bore edge seats against the barb tip. At a chain
+            # bracket the outside edge seats against the cable exit bore.
+            if route.name.startswith("water_"):
+                offset = WATER["bore"] / 2
+                points = ((start[0] + offset, start[1], start[2]), (end[0] + offset, end[1], end[2]))
+            else:
+                start_r = AIR["bore"] / 2 if route.ends[0] == "air_bulkhead" else AIR["od"] / 2
+                end_r = AIR["bore"] / 2 if route.ends[1] == "nozzle" else AIR["od"] / 2
+                points = ((start[0], start[1], start[2] + start_r), (end[0], end[1], end[2] + end_r))
+            routes[route.name] = FlexibleRoute(tuple(zip(route.ends, points, strict=True)))
+        return routes
+
+    def excluded_from_checks(self) -> dict[str, str]:
+        return dict.fromkeys(self.flexible_routes(), FLEXIBLE_REASON)
 
     # ------------------------------------------------------------------ placements
     def _place(self) -> None:
@@ -220,6 +269,15 @@ class Assembly:
         A("door", "interlock_key_bracket", "interlock_key_bracket", interlock["key"])
         A("door", "az15_key", "interlock_key", interlock["key"], interlock["rot"])
 
+        for name, (point, service) in L.bulkheads().items():
+            A(None, f"{service}_bulkhead", name, point)
+        for bracket in L.chain_brackets():
+            A(bracket.group, bracket.name, bracket.name, (0., 0., 0.))
+        for axis, group in (("x", "gantry"), ("y", None)):
+            A(group, f"chain_{axis}", f"chain_{axis}", (0., 0., 0.))
+        for route in L.service_routes():
+            A(route.group, route.name, route.name, (0., 0., 0.))
+
     # ------------------------------------------------------------------ joints
     def joints(self) -> list[dict]:
         """One joint per moving group; frames are given in world coordinates at the home pose."""
@@ -237,15 +295,19 @@ class Assembly:
         L = self.L
         n_h, n_guard = 2 * len(L.hanger_y()), len(L.guard_holders())
         rails = rail_holes(L.Lr_y) * 2 + rail_holes(L.Lr_x)
-        m4_tnuts = 2 * 2 + 4 + 2 + 2 * len(L.hinge_x()) + 2 * n_h + L.n_panel_screws + 2 * n_guard + 2
+        m4_tnuts = 2 * 2 + 4 + 2 + 2 * len(L.hinge_x()) + 2 * n_h + L.n_panel_screws + 2 * n_guard + 4
         pedestal_screw_length = math.ceil((L.panel_t + 12) / 5) * 5
         win = L.window()
+        routes = L.service_routes()
+        water_m = sum(route.length for route in routes if route.name.startswith("water_")) / 1000
+        air_m = (sum(route.length for route in routes if route.name.startswith("air_"))
+                 + sum(chain.length for chain in L.chains().values())) / 1000
         return [
             ("HWR-TNUT-M5", "M5 T-nut for 2020", str(2 * L.n_brackets + 18), "brackets, end stacks, towers, cradles"),
             ("HWR-M5-10", "M5 x 10 button head screw", str(2 * L.n_brackets), "brackets"),
             ("HWR-M5-16", "M5 x 16 button head screw", "10", "motor and M1 towers (6), tube cradles (4)"),
             ("HWR-M5-80", "M5 x 80 socket head screw", "8", "end stacks through the deck"),
-            ("HWR-TNUT-M4", "M4 T-nut for 2020", str(m4_tnuts), "X drive mounts, joint plates, M2 bracket, hinges, hangers, walls, guard, interlock frame bracket"),
+            ("HWR-TNUT-M4", "M4 T-nut for 2020", str(m4_tnuts), "X drive mounts, joint plates, M2 bracket, hinges, hangers, walls, guard, interlock frame bracket, two chain anchors"),
             ("HWR-M4-10", "M4 x 10 button head screw", str(m4_tnuts - L.n_panel_screws - 2 * n_guard), "into the T-nuts"),
             ("HWR-M4-12", "M4 x 12 countersunk screw", str(L.n_panel_screws + 2 * n_guard + 3), "walls and lid to the frame, guard holders, guard"),
             ("HWR-M4-16", "M4 x 16 countersunk screw and M4 nut", str(2 * n_h), "hanger flanges, up into the deck"),
@@ -273,8 +335,11 @@ class Assembly:
             ("HWR-M3-AMM-TRIM", "M3 through-screw, washer and nut", "4", "aluminium meter trim plate to the front fascia"),
             ("HWR-M3-FASCIA-LIP", "M3 through-screw, shim and locknut", "4", f"seam strips, with {L.meter()['lip_gap']:g} mm shims at the fascia"),
             ("HWR-AMM-LEAD", "Insulated tube current meter lead", "2", "size and terminate per the tube and power supply manufacturers"),
-            ("PUR-CHILLER", "CW-3000 water chiller and 6 mm hose", "1", "cools the tube"),
-            ("PUR-AIRPUMP", "Air pump, 6 mm hose and a valve", "1", "air assist"),
+            ("HWR-CHAIN-MOVING", "M3 x 10 screw and insert", "2", "moving chain bracket mounts"),
+            ("PUR-WATER-HOSE", "Silicone coolant hose, 6 mm bore x 9 mm OD, metres", f"{water_m:.3f}", "internal routes only"),
+            ("PUR-AIR-HOSE", "Air hose, 4 mm bore x 6 mm OD, metres", f"{air_m:.3f}", "free ends and both chain interiors"),
+            ("PUR-CHILLER", "Water chiller for the tube with adapters for 6 mm bore hose", "1", "chiller and external hose"),
+            ("PUR-AIRPUMP", "Air pump and valve for 4 mm bore x 6 mm OD hose", "1", "pump, valve and external hose"),
             ("PUR-EXHAUST", "Extractor fan, 100 mm, with 2 m of duct", "1", "fume extraction"),
             ("PUR-STRAPS", "Tube strap (nylon loop)", "2", "hold the tube on its cradles"),
             ("HWR-WIRING", "Mains inlet, switch, cable, ties", "1", "set"),

@@ -156,6 +156,8 @@ def test_home_switch_reaches_its_striker_without_a_body_collision(machine, axis,
     body = Part("", "", "", "", "", {}, bbox=(corner, tuple(a + b for a, b in zip(corner, size, strict=True))))
     blo, bhi = _world(switch, body)
     for moving in groups[striker_group].values():
+        if parts[moving.part].flexible:
+            continue  # the flexible-clearance check measures these at their modelled pose
         mlo, mhi = map(list, _world(moving, parts[moving.part]))
         mlo[travel] += min(limits)
         mhi[travel] += max(limits)
