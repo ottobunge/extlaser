@@ -104,12 +104,13 @@ and motors are part of those assemblies.
 ## The optics
 
     tube (along X, at the rear) --+X--> M1 (on its tower) --(-Y)--> M2 (on the beam's left end)
-                                   --(-Y)--> M3 (on the head) --(-Z)--> lens --> work
+                                   --(+X)--> M3 (on the head) --(-Z)--> lens --> work
 
 The tube lies along the rear wall on two printed cradles, its output end 50 mm
 from mirror 1.  M1 turns the beam forward along x = xL, the Y rail's line;
-M2 rides the gantry at that x and carries the beam forward to the head's line,
-50 mm in front of the gantry's centreline; M3 turns it down through the lens.
+M2 rides the gantry at that x, 50 mm ahead of the gantry's centreline. It
+turns the beam east along the head's line to M3, which turns it down through
+the lens.
 All three are 20 mm silicon mirrors on printed mounts: the mirror sits 0.2 mm
 in front of a 45-degree sail with its face on the mount's origin plane.
 
@@ -178,7 +179,7 @@ socket. The frame underside stays at CAD Z = 0 and the four floor faces
 are at Z = −15 mm. The default nominal envelope is 1160 × 625 × 435 mm.
 Place the front of the frame near the bench edge if opening the door to
 95°, where the far edge can swing below the feet.
-[Foot dimensions](https://www.barnwell.co.uk/products/machinery-feet)
+[Machinery foot mounts](https://www.barnwell.co.uk/products/machinery-foot-mounts/)
 
 ## Home switches and door interlock
 
@@ -259,7 +260,9 @@ moving ends high. The X anchor sits inboard of the X motor plate, and
 the lower run clears the Y motors at the rear of travel. The fixed
 brackets use T-nuts at the rear frame and the rear face of the beam.
 The cut lengths round up to whole 26 mm links and reserve at least 20 mm
-of straight return at the home overtravel considered in the layout. The moving brackets fasten to the left Y joint plate
+of straight return at the home overtravel considered in the layout. The
+default X chain is 598 mm (23 links) and the Y chain is 624 mm (24 links).
+The moving brackets fasten to the left Y joint plate
 and the head carrier. Fit the selected chains' end hardware to the
 printed brackets, and check clearance and strain relief through travel.
 The chain envelopes stand in for the hose inside them. Hose lengths in
@@ -300,6 +303,11 @@ sits across the bay from the anode, the anode lead crosses behind the other
 deck drops. The carrier feed rises above the PSU where their paths meet.
 The meter-to-PSU return passes under the tube-to-meter lead before it rises
 to the PSU's height.
+
+When a front-mounted PSU would block the right Y stepper lead, the lead
+travels along the right wall below the other right-hand cables, then
+crosses ahead of the PSU. The anode lead can change lanes ahead of the
+bed frame to keep the two runs apart.
 
 The belts, hoses, drag chains, exhaust duct and wires have their own
 checks. At the modelled pose the report checks both end seats to 0.6 mm,
@@ -405,15 +413,20 @@ on it, which is the point of generating the machine.
 ## What is simplified or left out
 
 * **Belts** are placed as rigid home-pose models, with the open belt's cut length in the BOM.
-* **Fasteners** are listed in the BOM. The three idler axle screws, foot studs,
-  spacers, washers and nuts, and meter clamp nuts also have placed geometry.
+* **Fasteners** are listed in the BOM. The idler axle screws, foot studs,
+  spacers, washers and nuts, and meter clamp nuts have placed geometry.
+  T-nuts, the remaining mounting and tension-adjustment hardware, and tube
+  straps are BOM entries.
 * **T-slots** in the extrusion are a simplified profile: a 6.2 mouth and an
   8 mm channel; it stands in for the real T and is narrower than a T-nut.
 * **Service routes** show the in-machine hoses, duct and wires at the modelled
   pose. Only the chain being checked is redrawn during the travel check.
   The other flexible parts keep their drawn shapes and follow their mounting
-  groups. The blower, external duct, chiller and air pump are listed to buy.
-* **The honeycomb** is a solid block; the controller and PSUs are boxes.
+  groups. The BOM includes stock for the hose and wire runs inside both
+  chains, along with the external duct, blower, chiller, air pump, valve
+  and their external hoses. Mains inlet and switch hardware and the
+  chiller and air supply connections are listed for installation.
+* **The honeycomb** is a solid block. The controller and power supplies are boxes.
 * **Mass** is estimated from each part's volume and a library density:
   plywood and the honeycomb as oak (0.75 g/cm3), the acrylic pane as
   polycarbonate (1.20), electronics as ABS.
@@ -422,32 +435,35 @@ on it, which is the point of generating the machine.
 
 ## How it is checked
 
-Without the CAD kernel, on six sizes from 150 x 150 x 20 to 1000 x 1000 x 80:
+The 423 non-CAD tests check the layout, sheet outlines, rotations and
+clearances on six machine sizes from 150 x 150 x 20 to 1000 x 1000 x 80.
+They also pin the frame-growth and narrow-exhaust rules.
 
-* the layout's own constraints (focus on the bed at Z = 0, the carriage
-  clearing the coupler at Z top, rails and belts and clearances, notches);
-* every sheet outline's area, every rotation read back, the frame's boxes
-  against each other, the door's window clear of every frame member in its
-  depth;
+The 21 CAD tests use `solidcraft-cli` to check the reference machines.
 
-With `solidcraft-cli`:
-
-* each part is one closed solid of the intended dimensions;
-* the assembly's bill of materials equals the generator's own placements;
-* each axis is driven to each end and moves exactly the travel asked for;
-* each axis is swept through its whole range in 5 or 10 mm steps and the
-  door through 95 degrees in 5 degree steps: nothing may touch;
-* at the work envelope's corners, with Z up, and with the door half and fully
-  open, no two parts may overlap;
-* the checked bodies form one connected group;
-* the kernel measures all 300 flexible pairs at the modelled pose, and
-  every pair meets clearance;
-* both drag chains clear the rigid assembly through travel and overtravel,
-  and the combined room names the limiter at each end;
-* the STLs of the printed parts enclose the same volume as their solids.
+* Each part is one closed solid of the intended dimensions.
+* The assembly's bill of materials equals the generator's own placements.
+* Each axis is driven to both ends and moves exactly the travel asked for.
+* The rigid parts clear each axis sweep in 5 or 10 mm steps and the door
+  sweep through 95 degrees in 5 degree steps.
+* The rigid parts clear the checked poses, including the work envelope's
+  corners, Z up, and the door half and fully open.
+* The checked bodies form one connected group.
+* The kernel measures all 300 flexible pairs at the modelled pose, and
+  every pair meets clearance.
+* Both drag chains clear the rigid assembly through travel and overtravel.
+  The combined homing report names the limiter at each end.
+* The STLs of the printed parts enclose the same volume as their solids.
 
 The default build has 114 distinct parts in 226 placements. Its rigid-body
 verification covers 201 bodies, 14 poses and four sweeps.
+All 50 exposed flexible ends are seated. The closest of the 300 flexible
+pairs is the air bridge and cable bridge at 1.0 mm. The rigid-clearance
+lower bounds through travel and overtravel are 3.150 mm for the X chain
+and 4.250 mm for the Y chain.
+
+The default modelled mass is 46.5 kg. The moving groups weigh 2.552 kg
+(gantry), 0.879 kg (head), 0.116 kg (lens) and 2.214 kg (door).
 
 A build prints the verdict and exits with status 1 if any check fails;
 `reports/verification.json` holds the detail.

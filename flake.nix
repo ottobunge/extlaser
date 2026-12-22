@@ -33,7 +33,7 @@
         {
           default = pkgs.mkShell {
             name = "extlaser";
-            packages = [ (pythonFor pkgs) pkgs.go-task ] ++ lib.optional (cli != null) cli;
+          packages = [ (pythonFor pkgs) pkgs.go-task pkgs.ruff ] ++ lib.optional (cli != null) cli;
             SOLIDCRAFT_NO_DESKTOP_INTEGRATION = "1";
           };
         }

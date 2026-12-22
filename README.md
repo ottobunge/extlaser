@@ -63,10 +63,12 @@ build/lc400x300x50-50w/
 * **Door interlock**. The AZ15 body hangs below the front top rail near the right end. Its B1 key mounts on the inside of the door at the top latch edge. Wire the interlock to disable laser firing when the door opens, with axis motion remaining available. The CAD shows placement only.
 * **Feet**. Four 40 × 15 mm rubber feet seat beneath the base on through-studs and steel spacers. They raise the underside of the frame 15 mm above the floor.
 * **Optics**: the tube along the rear wall on printed cradles, three 20 mm silicon mirrors on printed mounts (fixed, on the gantry, on the head), a lens tube and an air nozzle.
-* **Services**. Two coolant hoses run from the tube to rear bulkheads. The air-assist hose and moving cables use the X and Y drag chains. An internal duct connects the bed tray to the rear exhaust collar. [Service routing](docs/design.md#services)
+* **Services**. Two coolant hoses run from the tube to rear bulkheads. The air-assist hose and moving cables use the X and Y drag chains. The default chains are 598 mm and 624 mm long, respectively. An internal duct connects the bed tray to the rear exhaust collar. [Service routing](docs/design.md#services)
 * **Electronics**. A BIGTREETECH Octopus (CB1), a 24 V PSU and the laser PSU sit in a bay under the deck.
 
-The default assembly places 114 distinct parts in 226 occurrences, including the belts, four home switches, door interlock, feet, tube current meter, coolant and air hoses, bulkhead unions, drag chains, the internal exhaust duct and representative wiring. The BOM also lists T-nuts, the chiller, air pump, extractor blower and external duct. [Design notes](docs/design.md)
+The default assembly places 114 distinct parts in 226 occurrences. Its standing envelope is 1160 × 625 × 435 mm and its modelled mass is 46.5 kg. Placed parts include the belts, four home switches, door interlock, feet and their hardware, meter and its clamp hardware, bulkhead unions, drag chains, internal exhaust and the exposed runs of hoses and wiring.
+
+BOM-only entries include T-nuts and most fasteners, hose and wire stock for all runs including inside the chains, tube straps, mains wiring and controls, the chiller, air pump and valve, extractor blower and external duct. [Design notes](docs/design.md)
 
 ## Tube current meter
 
@@ -96,20 +98,27 @@ for the machine IDs and options.
 combinations of X, Y, Z and tube power without the CAD kernel. It prints
 each failing spec and exits with an error if any fail.
 
-`task test` runs the generator's own tests on six machine sizes without CAD: the layout's constraints, every sheet outline, every rotation, the frame's boxes against each other, the door's window clear of the frame behind it.
+`ruff check .` runs the same lint check as CI. `task test` runs 423
+tests without CAD, including the layout, sheet outlines, rotations, frame
+boxes and window fit across six machine sizes.
 
-`task test:all` (or `task build`, which verifies by default) also builds with `solidcraft-cli` and fails the build unless:
+`task test:all` runs all 444 tests, including 21 CAD tests. It builds the
+three reference machines and checks the ten pictures of the 150 x 150 x 20
+mm machine. A verified build runs these checks with `solidcraft-cli`.
 
-* every part is one closed solid of the intended size;
-* the assembly's bill of materials equals the generator's own placements;
-* each axis moves exactly the travel asked for;
-* nothing touches while each axis is swept through its whole range and the door through 95 degrees;
-* no two parts overlap at the work envelope's corners, with Z up, or with the door half and fully open;
-* the machine is one connected thing: no part floats free of the rest (parts within 0.6 mm of each other count as touching);
-* each flexible route is seated at both ends within 0.6 mm and stays at least 3 mm from unrelated rigid parts at the home pose, with 10 mm from the beam and mirrors for the wires;
-* every picture holds its whole machine: the camera is worked out from what the kernel measures, and the picture's own pixels are read back to confirm nothing ran off an edge.
+* Each part is one closed solid of the intended size.
+* The assembly's bill of materials equals the generator's own placements.
+* Each axis moves exactly the travel asked for.
+* The rigid parts clear each axis sweep through its whole range and the door sweep through 95 degrees.
+* The rigid parts clear the checked poses, including the work envelope's corners, Z up, and the door half and fully open.
+* All rigid bodies form one connected group. Parts within 0.6 mm of each other count as touching.
+* Each flexible route is seated at both ends within 0.6 mm and clears unrelated rigid parts by at least 3 mm at the modelled pose. Wires also clear the beam and mirrors by at least 10 mm.
+* Every flexible pair is at least 0.5 mm apart at the modelled pose.
+* Every rendered picture holds its whole subject, checked against the kernel's measurements and the picture's pixels.
 
-For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 201 rigid bodies form one connected group. The belts, hoses, drag chains, exhaust duct and wires have their own checks. `reports/summary.json` lists the rigid-check exclusions. `reports/verification.json` records home-pose seating and rigid clearance, the clearance of all 300 flexible pairs, and the clearance of both chains through travel and overtravel. For rigid clearance, each chain envelope is evaluated at intervals of 0.5 mm or less, with clearance bounded over the entire other axis.
+For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 201 rigid bodies form one connected group. The report records 50 seated flexible ends and 300 flexible pairs, with a smallest gap of 1.0 mm between the air hose and cable bridge. `reports/summary.json` lists the rigid-check exclusions for the belts, hoses, drag chains, exhaust duct and wires.
+
+The chain envelopes are evaluated at intervals of 0.5 mm or less, with rigid clearance bounded over the other axis. The default lower bounds are 3.150 mm for the X chain and 4.250 mm for the Y chain.
 Both chains must clear every other flexible occurrence by at least 3 mm at the modelled pose and at SolidCraft stations no more than 100 mm apart through travel, including both overtravel ends. The other axes stay at the modelled position. Cables and hoses keep their drawn shapes and follow their mounting groups as the checked chain changes shape.
 
 | Travel and tube | X chain at modelled pose / across travel | Y chain at modelled pose / across travel |
@@ -121,8 +130,6 @@ Both chains must clear every other flexible occurrence by at least 3 mm at the m
 Each home-switch end must have 10 mm of homing room for an estimated 6 mm
 of roller movement. The report names the rigid pair or chain that limits
 travel at each end of all three axes. [Home switch and travel details](docs/design.md#home-switches-and-door-interlock)
-
-`task test:all` builds all three reference machines and checks the ten pictures of the 150 x 150 x 20 mm machine.
 
 ## Without Nix
 
@@ -153,7 +160,7 @@ To change a bought-in part (a carriage, a tube, a pulley), change its entry in `
 
 ## More views
 
-All eight are of the default machine, straight from `python -m extlaser build`. A build writes ten pictures: these eight, the gantry group on its own, and the one at the top of this page.
+The eight views below and the open view above are from the default build. The build also writes the gantry-group picture.
 
 Pictures use Vulkan because SolidCraft 0.58.0's OpenGL renderer returns a black image for a translucent body, so a build that falls back to OpenGL reports `the picture is one flat colour: nothing was drawn`.
 

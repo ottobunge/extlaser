@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
       - uses: DeterminateSystems/magic-nix-cache-action@main
+      - run: nix develop --command ruff check .
       - run: nix develop --command python -m pytest tests -q -m "not cad"
 
   build:
