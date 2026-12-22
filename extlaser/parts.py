@@ -16,6 +16,8 @@ from .layout import (
     BRACKET,
     BULKHEAD,
     CHAIN,
+    DECK_CABLE_HOLE,
+    EXHAUST,
     FOOT,
     KW12,
     METER,
@@ -1166,6 +1168,78 @@ def chain_bracket(bracket: ChainBracket) -> Part:
     return _printed(bracket.name, title, f"PRN-{bracket.name.upper().replace('_', '-')}", title, s, "pad_0", (lo, hi))
 
 
+def _duct_section(s: Script, name: str, origin, diameter: float, bore: float) -> dict:
+    """A concentric ring section in a Y-normal plane."""
+    s.add("sketch.create", name=name, plane={"origin": origin, "x_dir": (1, 0, 0), "y_dir": (0, 0, 1)})
+    s.sketch_circle((0., 0.), diameter)
+    s.sketch_circle((0., 0.), bore)
+    s.add("sketch.finish")
+    return {"sketch": name, "profiles": [{"point": ((diameter + bore) / 4, 0.)}]}
+
+
+def exhaust_plenum(L: Layout) -> Part:
+    """Folded sheet intake with a flat outlet plate for the round duct."""
+    title = "Bed tray exhaust plenum"
+    s = Script(title)
+    e = EXHAUST
+    stations = L.exhaust_plenum()
+    half, wall = e["plenum_width"] / 2, e["plenum_wall"]
+    last, up, _ = stations[-1]
+    normal = (0., up[2], -up[1])
+    lip = e["plenum_plate"]
+
+    def profile(rows, shrink):
+        return [(p[1] + sign * v[1] * (h / 2 - shrink), p[2] + sign * v[2] * (h / 2 - shrink))
+                for sign, ordered in ((1, rows), (-1, rows[::-1])) for p, v, h in ordered]
+
+    first, first_up, first_height = stations[0]
+    mouth = ((first[0], first[1] - 1., first[2]), first_up, first_height)
+    inner_end = tuple(p - v * lip for p, v in zip(last, normal, strict=True))
+    outer = profile(stations, 0.)
+    inner = profile((mouth, *stations[1:-1], (inner_end, up, stations[-1][2])), wall)
+    for name, points, breadth in (("plenum", outer, 2 * half), ("inside", inner, 2 * (half - wall))):
+        s.add("sketch.create", name=name, plane={
+            "origin": (-breadth / 2, 0., 0.), "x_dir": (0., 1., 0.), "y_dir": (0., 0., 1.),
+        })
+        s.add("sketch.line", points=points, closed=True)
+        s.add("sketch.finish")
+        s.add("solid.extrude", sketch=name, body_name=name, distance=breadth)
+    s.add("solid.combine", target="plenum", tools=["inside"], operation="cut")
+    tool = tuple(p - v for p, v in zip(inner_end, normal, strict=True))
+    s.add("solid.cylinder", body_name="outlet", base=tool, axis=normal,
+          height=lip + 2., diameter=e["collar_bore"])
+    s.add("solid.combine", target="plenum", tools=["outlet"], operation="cut")
+    lo = (-half, min(y for y, _ in outer), min(z for _, z in outer))
+    hi = (half, max(y for y, _ in outer), max(z for _, z in outer))
+    return _part("exhaust_plenum", title, "purchased", "PUR-EXHAUST-PLENUM",
+                 "Formed 1 mm sheet exhaust intake from the bed tray", s, "plenum", ALU,
+                 material="aluminium", bbox=(lo, hi))
+
+
+def exhaust_collar(L: Layout) -> Part:
+    """A short eccentric collar seated through the existing rear panel opening."""
+    e = EXHAUST
+    title = "Rear exhaust collar"
+    s = Script(title)
+    zin = L.exhaust_path()[-1].end[2]
+    zout = L.z_deck + e["rear_height"]
+    inside = L.y_rear + 9.
+    y = L.rear_panel_y
+    d, bore = e["collar_od"], e["collar_bore"]
+    sections = [_duct_section(s, name, (0., at, z), d, bore)
+                for name, at, z in (("duct", inside, zin), ("sheet", y, zout))]
+    s.add("solid.loft", sections=sections, body_name="collar")
+    t = L.panel_t
+    s.cyl("neck", (0., y, zout), t + 21., d, "Y")
+    s.cut_cyl("neck", (0., y - 1., zout), t + 23., bore, "Y")
+    s.cyl("flange", (0., y + t, zout), 2., 118., "Y")
+    s.cut_cyl("flange", (0., y + t - 1., zout), 4., bore, "Y")
+    s.join("collar", ["neck", "flange"])
+    return _part("exhaust_collar", title, "purchased", "PUR-EXHAUST-COLLAR",
+                 "100 mm exhaust collar with offset inner seat", s, "collar", ALU, material="aluminium",
+                 bbox=((-59., inside, zout - 59.), (59., y + t + 21., zin + d / 2)))
+
+
 # ---------------------------------------------------------------- sheet parts
 def merge_rects(rects: list, eps: float = 1e-6) -> list:
     """Bounding boxes of the clusters of rectangles that overlap or touch (solidcraft-cli needs disjoint openings)."""
@@ -1337,6 +1411,7 @@ def panels(L: Layout) -> list[Part]:
             holes.append((x + ox, y - oy, 20.0))
     for x, y in ((Li / 2 - 60.0, L.y_m - 60.0), (L.xL + 70.0, L.y_m - 70.0), (0.0, L.y_m + 40.0)):  # cable grommets
         holes.append((x + ox, y - oy, 30.0))
+    holes.extend((x + ox, y - oy, DECK_CABLE_HOLE) for x, y in L.deck_cable_crossings().values())
     cx, cy = L.deck_open_half
     out.append(panel("deck_panel", "Deck panel", "PNL-DECK", "Deck panel: floor of the cutting chamber, with the bed opening", bw, bh, holes=holes, notches=[*corners, (-cx + ox, -cy - oy, cx + ox, cy - oy)], t=t, material=f"{t:g} mm plywood"))
 
@@ -1402,7 +1477,7 @@ def panels(L: Layout) -> list[Part]:
 
     # Rear: local x runs against world x; local y = world z.
     rh = [(x, y, 4.5) for x, y in fix["rear"]]
-    rh.append((Lo / 2, zd + 45.0, 102.0))  # exhaust flange
+    rh.append((Lo / 2, zd + EXHAUST["rear_height"], EXHAUST["opening"]))  # existing exhaust cutout
     rh.append((Lo - Li / 2 - 80.0, 60.0, 30.0))  # mains gland
     rh += [(Lo / 2 - x, z, BULKHEAD["hole"]) for (x, _, z), _ in L.bulkheads().values()]
     out.append(panel("rear_panel", "Rear panel", "PNL-REAR", "Rear panel with the exhaust flange", Lo, H, holes=rh, t=t, material=f"{t:g} mm plywood"))
@@ -1417,11 +1492,15 @@ def panels(L: Layout) -> list[Part]:
     # Tube guard: local x = world x - the segment's west end, local y = world z - (deck + 4).
     holders = L.guard_holders()
     for i, (gx0, gx1) in enumerate(L.guard_segments()):
+        notches = []
+        if i == 0:
+            x0, z0, x1, z1 = L.exhaust_guard_opening()
+            notches.append((x0 - gx0, z0 - zd - 4., x1 - gx0, z1 - zd - 4.))
         out.append(
             panel(
                 "tube_guard" if i == 0 else f"tube_guard_{i + 1}", "Tube guard", f"PNL-GUARD-{i + 1}",
                 "Tube guard: screen between the working area and the laser tube", gx1 - gx0, L.z_beam + L.r + 15.0 - zd - 4.0,
-                holes=[(x - gx0, 10.0, 3.2) for seg, x in holders if seg == i], t=t, material=f"{t:g} mm plywood",
+                holes=[(x - gx0, 10.0, 3.2) for seg, x in holders if seg == i], notches=notches, t=t, material=f"{t:g} mm plywood",
             )
         )
     out.append(panel("bed_tray", "Bed tray", "PNL-TRAY", "Bed tray", X + 40.0, Y + 40.0, t=1.5, colour=STEEL, material="1.5 mm steel sheet"))
@@ -1455,7 +1534,7 @@ def all_parts(L: Layout) -> dict[str, Part]:
         belt_clamp(L), y_belt_clamp(L), motor_tower(L), m1_tower(L),
         mirror_mount_v(), mirror_mount_45(), head_carrier(L), lens_carriage(L), m2_bracket(L),
         tube_cradle(L), door_hinge_frame(), door_hinge_leaf(), bed_hanger(L), panel_holder(),
-        bulkhead(L, "water"), bulkhead(L, "air"),
+        bulkhead(L, "water"), bulkhead(L, "air"), exhaust_plenum(L), exhaust_collar(L),
         *(drag_chain(axis, chain) for axis, chain in L.chains().items()),
         *(chain_bracket(bracket) for bracket in L.chain_brackets()),
         *(service_tube(route) for route in L.service_routes()),

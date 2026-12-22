@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass
 
 from .dsl import ROT, axis_angle
-from .layout import AIR, AZ15, CHAIN, FOOT, METER, WATER, Layout, Point, ceil_to
+from .layout import AIR, AZ15, CHAIN, EXHAUST, FOOT, LASER_LEAD_OD, METER, MOTOR_CABLE_OD, SIGNAL_CABLE_OD, WATER, Layout, Point, ceil_to
 
 C45 = math.sqrt(0.5)
 
@@ -117,9 +117,14 @@ class Assembly:
             start, end = route.path[0].start, route.path[-1].end
             # At a barb the bore edge seats against the barb tip. At a chain
             # bracket the outside edge seats against the cable exit bore.
-            if route.name.startswith("water_"):
+            if route.wire_sizes:
+                points = route.witnesses or (start, end)
+            elif route.name.startswith("water_"):
                 offset = WATER["bore"] / 2
                 points = ((start[0] + offset, start[1], start[2]), (end[0] + offset, end[1], end[2]))
+            elif route.name == "exhaust_duct":
+                r = (EXHAUST["od"] - EXHAUST["wall"]) / 2
+                points = ((start[0] + r, start[1], start[2]), (end[0] + r, end[1], end[2]))
             else:
                 start_r = AIR["bore"] / 2 if route.ends[0] == "air_bulkhead" else AIR["od"] / 2
                 end_r = AIR["bore"] / 2 if route.ends[1] == "nozzle" else AIR["od"] / 2
@@ -269,6 +274,8 @@ class Assembly:
         A("door", "interlock_key_bracket", "interlock_key_bracket", interlock["key"])
         A("door", "az15_key", "interlock_key", interlock["key"], interlock["rot"])
 
+        for name in ("exhaust_plenum", "exhaust_collar"):
+            A(None, name, name, (0., 0., 0.))
         for name, (point, service) in L.bulkheads().items():
             A(None, f"{service}_bulkhead", name, point)
         for bracket in L.chain_brackets():
@@ -302,6 +309,11 @@ class Assembly:
         water_m = sum(route.length for route in routes if route.name.startswith("water_")) / 1000
         air_m = (sum(route.length for route in routes if route.name.startswith("air_"))
                  + sum(chain.length for chain in L.chains().values())) / 1000
+        wire_m = {size: sum(route.length * route.wire_sizes.count(size) for route in routes) / 1000
+                  for size in (MOTOR_CABLE_OD, SIGNAL_CABLE_OD, LASER_LEAD_OD)}
+        chains = L.chains()
+        for size in (MOTOR_CABLE_OD, SIGNAL_CABLE_OD):
+            wire_m[size] += (chains["x"].length + 2 * chains["y"].length) / 1000
         return [
             ("HWR-TNUT-M5", "M5 T-nut for 2020", str(2 * L.n_brackets + 18), "brackets, end stacks, towers, cradles"),
             ("HWR-M5-10", "M5 x 10 button head screw", str(2 * L.n_brackets), "brackets"),
@@ -334,13 +346,15 @@ class Assembly:
             ("HWR-M4-AZ15-KEY", "Tamper-resistant M4 through-screw, washer and locknut", "2", "actuator and its wedge to the door"),
             ("HWR-M3-AMM-TRIM", "M3 through-screw, washer and nut", "4", "aluminium meter trim plate to the front fascia"),
             ("HWR-M3-FASCIA-LIP", "M3 through-screw, shim and locknut", "4", f"seam strips, with {L.meter()['lip_gap']:g} mm shims at the fascia"),
-            ("HWR-AMM-LEAD", "Insulated tube current meter lead", "2", "size and terminate per the tube and power supply manufacturers"),
+            ("PUR-STEPPER-CABLE", "Stepper cable, 5.5 mm OD, metres", f"{wire_m[MOTOR_CABLE_OD]:.3f}", "four motors, including chain runs"),
+            ("PUR-SIGNAL-CABLE", "Signal cable, 3.5 mm OD, metres", f"{wire_m[SIGNAL_CABLE_OD]:.3f}", "four switches, interlock, meter return and chain runs"),
+            ("PUR-LASER-LEAD", "Laser leads, 10 mm envelope OD, metres", f"{wire_m[LASER_LEAD_OD]:.3f}", "anode and tube return; size and terminate per the manufacturer"),
             ("HWR-CHAIN-MOVING", "M3 x 10 screw and insert", "2", "moving chain bracket mounts"),
             ("PUR-WATER-HOSE", "Silicone coolant hose, 6 mm bore x 9 mm OD, metres", f"{water_m:.3f}", "internal routes only"),
             ("PUR-AIR-HOSE", "Air hose, 4 mm bore x 6 mm OD, metres", f"{air_m:.3f}", "free ends and both chain interiors"),
             ("PUR-CHILLER", "Water chiller for the tube with adapters for 6 mm bore hose", "1", "chiller and external hose"),
             ("PUR-AIRPUMP", "Air pump and valve for 4 mm bore x 6 mm OD hose", "1", "pump, valve and external hose"),
-            ("PUR-EXHAUST", "Extractor fan, 100 mm, with 2 m of duct", "1", "fume extraction"),
+            ("PUR-EXHAUST", "Extractor blower and 100 mm external duct", "1", "blower and 2 m of duct outside the machine"),
             ("PUR-STRAPS", "Tube strap (nylon loop)", "2", "hold the tube on its cradles"),
             ("HWR-WIRING", "Mains inlet, switch, cable, ties", "1", "set"),
         ]

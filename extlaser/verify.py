@@ -40,6 +40,7 @@ STEP = {"Y": 10.0, "X": 10.0, "Z": 5.0, "door": 5.0}
 # that joins two modelled bodies is thicker than the washer under an idler.
 CONTACT_MM = 0.6
 FLEXIBLE_CLEARANCE_MM = 3.0
+OPTICAL_CLEARANCE_MM = 10.0
 END_PROBE_RADIUS_MM = 0.02
 CAD_TOLERANCE_MM = 1e-6
 ROOM_SEARCH_MM = 60.0
@@ -187,12 +188,23 @@ def flexible_clearance(machine: Machine, design: Path | None = None) -> dict:
             }})
             pairs.extend(([probe, by_occurrence[attachment]], [probe, by_occurrence[name]]))
     commands.append({"command": "inspect.clearance", "params": {"pairs": pairs, "nearest": 2}})
+    witness_result = len(commands) - 1
+    wires = [route.name for route in machine.layout.wire_routes()]
+    beam = machine.layout.beam_segments()
+    for name, (start, length, axis) in beam.items():
+        commands.append({"command": "solid.cylinder", "params": {
+            "body_name": name, "base": start, "height": length, "axis": axis, "diameter": 0.001,
+        }})
+    mirrors = {by_occurrence[f"m{i}_mirror"]: f"m{i}_mirror" for i in range(1, 4)}
+    commands.append({"command": "inspect.clearance", "params": {
+        "bodies": [by_occurrence[name] for name in wires], "against": [*beam, *mirrors], "nearest": 1,
+    }})
     script = machine.folder("scripts") / "flexible_clearance.json"
     script.write_text(json.dumps({"title": "Flexible clearance at home", "commands": commands}))
     results = cad.run_script(script, label="flexible clearance", inp=design or machine.design(machine.id))["results"]
     if len(results) != len(commands):
         raise RuntimeError("flexible clearance: missing CAD results")
-    witnesses = results[-1]
+    witnesses = results[witness_result]
     measured = {}
     for (name, route), result in zip(routes.items(), results[:len(routes)], strict=True):
         nearest = next(iter(result["nearest"].get(by_occurrence[name], [])), None)
@@ -205,8 +217,19 @@ def flexible_clearance(machine: Machine, design: Path | None = None) -> dict:
             ends.append({"occurrence": attachment, "gap_mm": None if gap is None else gap + END_PROBE_RADIUS_MM,
                          "probe_on_end": neighbors.get(by_occurrence[name], float("inf")) <= CAD_TOLERANCE_MM})
         measured[name] = _flexible_result(closest, ends, complete)
+    optics = results[-1]
+    optical_complete = not (optics["unchecked_count"] or optics["truncated"])
+    for name in wires:
+        entry = measured[name]
+        nearest = next(iter(optics["nearest"].get(by_occurrence[name], [])), None)
+        entry["optical"] = None if nearest is None else {
+            "occurrence": mirrors.get(nearest["body"], nearest["body"]),
+            "distance_mm": round(nearest["distance_mm"], 6),
+        }
+        entry["ok"] &= optical_complete and nearest is not None and nearest["distance_mm"] >= OPTICAL_CLEARANCE_MM - CAD_TOLERANCE_MM
     return {"ok": all(entry["ok"] for entry in measured.values()),
-            "required_mm": FLEXIBLE_CLEARANCE_MM, "seat_within_mm": CONTACT_MM, "occurrences": measured}
+            "required_mm": FLEXIBLE_CLEARANCE_MM, "seat_within_mm": CONTACT_MM,
+            "optical_required_mm": OPTICAL_CLEARANCE_MM, "occurrences": measured}
 
 
 def homing_room(machine: Machine, budget_s: int = 300) -> dict:

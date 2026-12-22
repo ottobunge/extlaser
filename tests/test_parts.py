@@ -313,7 +313,8 @@ def test_meter_clamps_and_fascia_lips_fastening_matches_the_panels(machine):
         assert L.door_x0 < hi[0] < L.door_x0 + L.window()["pane"][0]
         assert lo[0] < fascia_x + L.fascia_w
         assert all((x + lx - fascia_x, z + height - lz, d) in fascia_holes for lx, lz, d in _circles(parts[lip.part]))
-    assert next(qty for pn, _desc, qty, _note in assembly.virtuals() if pn == "HWR-AMM-LEAD") == "2"
+    leads = [route for route in L.wire_routes() if "tube_current_meter" in route.ends]
+    assert {route.name for route in leads} == {"wire_laser_return", "wire_meter_return"}
 
 
 def test_drive_pulleys_align_with_the_belts_and_their_clamps(machine):

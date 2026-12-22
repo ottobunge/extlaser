@@ -4,13 +4,16 @@ import math
 import pytest
 
 from extlaser.assembly import Assembly
-from extlaser.layout import BULKHEAD, CHAIN
+from extlaser.layout import BULKHEAD, CHAIN, DECK_CABLE_HOLE, EXHAUST
 from extlaser.parts import all_parts
 from extlaser.verify import _flexible_result
 
 FLEXIBLE_OCCURRENCES = {
     "belt_x", "belt_yl", "belt_yr", "chain_x", "chain_y",
-    "water_west", "water_east", "air_rear", "air_bridge", "air_head",
+    "water_west", "water_east", "air_rear", "air_bridge", "air_head", "exhaust_duct",
+    "wire_motor_l", "wire_motor_r", "wire_motor_z", "wire_motor_x",
+    "wire_limit_y", "wire_limit_yr", "wire_limit_x", "wire_limit_z", "wire_interlock",
+    "wire_chain_bridge", "wire_chain_feed", "wire_laser_anode", "wire_laser_return", "wire_meter_return",
 }
 
 
@@ -49,6 +52,22 @@ def test_drag_chain_length_reaches_both_limits(layout):
         assert high.length - chain.travel / 4 == pytest.approx(CHAIN["end_run"])
         assert low.length - chain.travel / 4 > 0
         assert bend.end[2] - bend.start[2] == 2 * r
+
+
+def test_wiring_penetrations_and_exhaust_opening_follow_the_layout(layout):
+    machine = Assembly(layout)
+    parts = all_parts(layout)
+    deck = next(o for o in machine.frame if o.name == "deck")
+    circles = [command["params"]["center"] for command in parts[deck.part].script["commands"]
+               if command["command"] == "sketch.circle.center" and command["params"]["diameter"] == DECK_CABLE_HOLE]
+    for x, y in layout.deck_cable_crossings().values():
+        assert any(p == pytest.approx((x - deck.translate[0], y - deck.translate[1])) for p in circles)
+    outlet = [command["params"]["center"] for command in parts["rear_panel"].script["commands"]
+              if command["command"] == "sketch.circle.center" and command["params"]["diameter"] == EXHAUST["opening"]]
+    assert outlet == [[layout.Lx_o / 2, layout.z_deck + EXHAUST["rear_height"]]]
+    duct = next(route for route in layout.service_routes() if route.name == "exhaust_duct")
+    assert len(duct.path) == 3 and duct.path[1].through is not None
+    assert duct.path[0].start == layout.exhaust_plenum()[-1][0]
 
 
 @pytest.mark.parametrize(("clearance", "gap", "probe", "complete", "ok"), [

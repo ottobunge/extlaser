@@ -138,6 +138,8 @@ def test_flexible_routes_seat_and_clear_the_rigid_parts(built):
     for name, result in flexible["occurrences"].items():
         assert result["nearest"]["distance_mm"] >= flexible["required_mm"] - 1e-6, name
         assert all(end["seated"] for end in result["ends"]), name
+        if name.startswith("wire_"):
+            assert result["optical"]["distance_mm"] >= flexible["optical_required_mm"], name
     for route in machine.layout.service_routes():
         outer = route.diameter / 2
         inner = outer - route.wall if route.wall else 0

@@ -256,10 +256,29 @@ The chain envelopes stand in for the hose inside them. Hose lengths in
 the BOM include the chain runs and exclude the lengths outside the frame.
 The chiller and the air pump sit outside the machine.
 
-The belts, hoses and chains are excluded from rigid interference,
-travel and support checks because they are modelled once at the home
-pose. The verification report checks both end seats to 0.6 mm and
-clearance of at least 3 mm from unrelated rigid parts at that pose.
+The rear edge of the flat bed tray meets a folded exhaust intake. Its
+flattened front section rises over the deck and opens to a 100 mm duct
+with a 0.5 mm wall and a single bend. The intake passes through a clearance
+cutout in the tube guard below the beam. The short collar offsets the
+duct upward from the existing 102 mm rear cutout to clear the deck and
+rear rail. The duct to the blower and the blower itself sit outside the
+machine and are listed in the BOM.
+
+The Y motors and both Y home switches route through the deck to the
+controller bay. The X motor and X home switch feed into the Y carrier.
+The Z motor and Z home switch feed into the X carrier and cross to the
+Y carrier behind the gantry. The interlock cable goes down the right side.
+The tube leads use the existing rear-side lead holes in the deck, and the
+two current meter connections use the holes below the meter. Cable
+stocks include the lengths inside the chains. Match the connectors,
+grommets, strain relief and service loops to the actual hardware during
+assembly. The CAD wire diameters describe routing envelopes.
+
+The belts, hoses, drag chains, exhaust duct and wires are excluded from
+rigid interference, travel and support checks because they are modelled
+once at the home pose. The report checks both end seats to 0.6 mm and
+clearance of at least 3 mm from unrelated rigid parts at that pose. It
+also checks the wires for 10 mm clearance from the beam and mirrors.
 
 ## The electronics bay
 
@@ -295,8 +314,8 @@ current independently of the controller's request. A LightBurn power
 percentage is a request to the power supply and does not correspond to
 the same percentage of the tube's rated current or its optical output.
 Watch the meter while setting maximum power to stay within the tube
-manufacturer's current limit. CAD shows the meter placement. The BOM
-lists the two leads and the high-voltage wiring is omitted from the model.
+manufacturer's current limit. The CAD shows the meter placement and representative lead routing.
+The BOM lists the modelled lead lengths.
 
 > Have the high-voltage system installed and checked by someone qualified to work with laser power supplies.
 > Even the return circuit can become hazardous under fault conditions.
@@ -330,7 +349,7 @@ on it, which is the point of generating the machine.
   spacers, washers and nuts, and meter clamp nuts also have placed geometry.
 * **T-slots** in the extrusion are a simplified profile: a 6.2 mouth and an
   8 mm channel; it stands in for the real T and is narrower than a T-nut.
-* **Wiring and ducting** are listed to buy. The hoses and drag chains have representative routes.
+* **Service routes** show the in-machine hoses, duct and wires at rest. The blower, external duct, chiller and air pump are listed to buy.
 * **The honeycomb** is a solid block; the controller and PSUs are boxes.
 * **The window pane** is drawn as an opaque tinted sheet: the pictures do not
   show the chamber through it.

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass, replace
+from itertools import groupby
 
 # Sealed CO2 tube: (glass envelope length, diameter) typical of each power class.
 TUBE_DEFAULTS: dict[int, tuple[float, float]] = {
@@ -87,6 +88,15 @@ BULKHEAD = {"hole": 13.0, "shank": 12.0, "flange": 18.0, "flange_t": 3.0, "barb"
 CHAIN = {"radius": 38.0, "width": 28.0, "height": 19.0, "inside_width": 20.0,
          "inside_height": 15.0, "end_run": 12.0, "lug": 7.0}
 CHAIN_LUG_BORE = 6.5
+EXHAUST = {"od": 100.0, "wall": 0.5, "opening": 102.0, "radius": 100.0,
+           "rear_height": 45.0, "seat_rise": 14.0, "collar_od": 101.5, "collar_bore": 98.0,
+           "plenum_width": 104.0, "plenum_wall": 1.0, "plenum_plate": 2.0}
+MOTOR_CABLE_OD = 5.5
+SIGNAL_CABLE_OD = 3.5
+LASER_LEAD_OD = 10.0
+NEMA_BODY_HALF = 21.15
+DECK_CABLE_HOLE = 19.0
+
 
 Point = tuple[float, float, float]
 
@@ -106,6 +116,7 @@ def line(start: Point, end: Point) -> PathSegment:
 def rounded_path(points: tuple[Point, ...], radius: float) -> tuple[PathSegment, ...]:
     """Fillet consecutive straight legs, preserving the end positions and directions."""
     path = []
+    points = tuple(point for point, _ in groupby(points))
     start = points[0]
     for prev, corner, nxt in zip(points[:-2], points[1:-1], points[2:], strict=True):
         a, b = math.dist(prev, corner), math.dist(corner, nxt)
@@ -137,6 +148,8 @@ class TubeRoute:
     colour: str
     ends: tuple[str, str]
     group: str | None = None
+    wire_sizes: tuple[float, ...] = ()
+    witnesses: tuple[Point, Point] | None = None
 
     @property
     def length(self) -> float:
@@ -549,6 +562,25 @@ class Layout:
             "y": DragChain((y_x, self.y_rear - 26.0, y_z), (y_x, self.y_g0 + 18.0, y_z + lift), self.Y, 1),
         }
 
+    def chain_wire_ports(self) -> dict[str, tuple[str, Point, float]]:
+        """Wire bores through the termination pads, beside the air-hose bore."""
+        chains = self.chains()
+        ports = {}
+        for name, axis, end, across, height, diameter in (
+            ("motor_z", "x", "moving", 7.0, 0., MOTOR_CABLE_OD),
+            ("limit_z", "x", "moving", -7.0, 0., SIGNAL_CABLE_OD),
+            ("bridge_x", "x", "fixed", -7.5, 0., 7.0),
+            ("motor_x", "y", "moving", 7.2, -4.4, MOTOR_CABLE_OD),
+            ("bridge_y", "y", "moving", 7.2, 3.8, 7.0),
+            ("limit_x", "y", "moving", -7., 0., SIGNAL_CABLE_OD),
+            ("feed", "y", "fixed", 8.5, 0., 9.0),
+        ):
+            x, y, z = getattr(chains[axis], end)
+            lug = CHAIN["lug"]
+            point = (x + lug, y + across, z + height) if axis == "x" else (x + across, y + lug, z + height)
+            ports[name] = (f"chain_{axis}_{end}", point, diameter)
+        return ports
+
     def chain_brackets(self) -> list[ChainBracket]:
         """Bracket material and drillings in the layout frame, including the chain-end pads."""
         chains = self.chains()
@@ -600,6 +632,18 @@ class Layout:
             ((x - half, y, z - h), (2 * half, lug, 2 * h)),
         ), (((plate_x + 7, y + 1, plate_z - 1), z - h + 7 - plate_z, 3.4, "Z"),
             ((x, y - 1, z), lug + 2, CHAIN_LUG_BORE, "Y"))))
+        for name, point, diameter in self.chain_wire_ports().values():
+            axis = 0 if name.startswith("chain_x") else 1
+            base = tuple(v - lug - 1 if i == axis else v for i, v in enumerate(point))
+            for i, bracket in enumerate(brackets):
+                if bracket.name == name:
+                    holes = (*bracket.holes, (base, lug + 2, diameter + 0.4, "XY"[axis]))
+                    brackets[i] = replace(bracket, holes=holes)
+        feed_x, feed_y = self.deck_cable_crossings()["wire_chain_feed"]
+        for i, bracket in enumerate(brackets):
+            if bracket.name == "chain_y_fixed":
+                holes = (*bracket.holes, ((feed_x, feed_y, self.z_deck - 1), 10., 10.8, "Z"))
+                brackets[i] = replace(bracket, holes=holes)
         return brackets
 
     def water_ports(self) -> tuple[Point, Point]:
@@ -616,6 +660,218 @@ class Layout:
                for side, p in zip(("west", "east"), self.water_ports(), strict=True)},
             "air_bulkhead": ((ax + 18.0, y, az), "air"),
         }
+
+    def exhaust_path(self) -> tuple[PathSegment, ...]:
+        """One shallow bend leaving the tray plenum and straightening for the rear collar."""
+        rear_z = self.z_deck + EXHAUST["rear_height"] + EXHAUST["seat_rise"]
+        return rounded_path(
+            ((0., self.Y / 2 + 131., rear_z + 17.), (0., self.Y / 2 + 191., rear_z),
+             (0., self.y_rear + 9., rear_z)),
+            EXHAUST["radius"],
+        )
+
+    def exhaust_plenum(self) -> tuple[tuple[Point, Point, float], ...]:
+        """Tray intake profile stations, flattened above the deck under the gantry."""
+        y, z = self.Y / 2, self.z_deck
+        path = self.exhaust_path()
+        incline = math.atan2(path[0].start[2] - path[0].end[2], path[0].end[1] - path[0].start[1])
+        return (
+            ((0., y + 20., self.z_bf + 6.), (0., 0., 1.), 12.),
+            ((0., y + 35., z + 11.), (0., 0., 1.), 12.),
+            ((0., y + 65., z + 21.), (0., 0., 1.), 24.),
+            ((0., y + 99., z + 53.), (0., 0., 1.), 71.),
+            (path[0].start, (0., math.sin(incline), math.cos(incline)), EXHAUST["plenum_width"]),
+        )
+
+    def exhaust_guard_opening(self) -> tuple[float, float, float, float]:
+        """Clearance around the plenum in the rear guard, below the optical line."""
+        half = EXHAUST["od"] / 2 + 6.
+        return (-half, self.z_deck + 23., half, self.z_deck + 134.)
+
+    def beam_segments(self) -> dict[str, tuple[Point, float, str]]:
+        """Nominal optical centreline at the modelled pose, in increasing axis order."""
+        x, y, z = self.xL, self.y_beam0, self.z_beam
+        return {
+            "beam_tube_to_m1": ((x, self.y_tube, z), self.x_out - x, "X"),
+            "beam_m1_to_m2": ((x, y, z), self.y_tube - y, "Y"),
+            "beam_m2_to_m3": ((x, y, z), -x, "X"),
+            "beam_m3_to_bed": ((0., y, self.z_bed), z - self.z_bed, "Z"),
+        }
+
+    def deck_cable_crossings(self) -> dict[str, tuple[float, float]]:
+        """Cable penetrations in the deck, clear of the 2020 rails below it."""
+        ly = [self.endstop(axis)["origin"][1] + KW12["pins"][1] + 24. for axis in ("y", "yr")]
+        feed = self.chain_wire_ports()["feed"][1]
+        meter_x, meter_y, _ = self.meter()["origin"]
+        meter_y += METER["case"][2]
+        return {
+            "wire_motor_l": (self.x_motor[0] + 28., self.y_m + 36.),
+            "wire_motor_r": (self.x_motor[1], self.y_m + 36.),
+            "wire_limit_y": (self.xL - 39., ly[0]),
+            "wire_limit_yr": (self.xR + 39., ly[1]),
+            "wire_chain_feed": (max(feed[0], -self.Lx_in / 2 + 10.), self.y_rear - 8.),
+            "wire_interlock": (self.Lx_in / 2 - 13., self.y_front + 80.),
+            "wire_laser_return": (meter_x - METER["terminal_pitch"] / 2, meter_y + 26.),
+            "wire_meter_return": (meter_x + METER["terminal_pitch"] / 2, meter_y + 30.),
+        }
+
+    def wire_routes(self) -> list[TubeRoute]:
+        """Exposed conductors and harness sections, with chain interiors counted for stock."""
+        ports = self.chain_wire_ports()
+        crossings = self.deck_cable_crossings()
+        routes = []
+        bay, front = self.z_base + self.panel_t + 70., self.y_front + 30.
+        motor, signal, hv = MOTOR_CABLE_OD, SIGNAL_CABLE_OD, LASER_LEAD_OD
+
+        def wire(name, description, points, ends, *, diam=signal, group=None, witnesses=None, sizes=None, bend=5.0):
+            path = rounded_path(tuple(points), bend)
+            routes.append(TubeRoute(name, description, path, diam, None, "#663951" if diam == hv else "#41464e",
+                                    ends, group, sizes or (diam,), witnesses))
+
+        def port(name, sign=1):
+            attachment, (x, y, z), d = ports[name]
+            return attachment, (x, y, z + sign * d / 2)
+
+        def controller(i):
+            x, y, turned = self.electronics()["controller_octopus"]
+            dx, dy = -54. + 16. * i, 17.
+            if turned:
+                dx, dy = -dy + 3. * i, dx
+            return x + dx, y + dy, self.z_base + self.panel_t + 17.
+
+        def bay_link(point, dest, front_y):
+            x, _, z = point
+            xc, yc, zc = dest
+            return ((x, front_y, z), (xc, front_y, z), (xc, yc, z), (xc, yc, zc))
+
+        for i, side in enumerate("lr"):
+            name = f"wire_motor_{side}"
+            x, y = crossings[name]
+            z = self.z_deck + 78.
+            end = (x, y, bay)
+            xm = self.x_motor[i]
+            wire(name, f"{side.upper()} Y stepper cable",
+                 ((xm, self.y_m + NEMA_BODY_HALF, z), (xm, y, z), (x, y, z), end, *bay_link(end, controller(i), front + 6. * i)),
+                 (f"motor_{side}", "controller"), diam=motor)
+        for i, (axis, sign) in enumerate((("y", -1), ("yr", 1))):
+            name = f"wire_limit_{axis}"
+            ox, oy, oz = self.endstop(axis)["origin"]
+            py, pz = oy + KW12["pins"][1], oz - KW12["pin_size"][2]
+            px = ox + sign * signal / 2
+            x, y = crossings[name]
+            elbow, end = ox + sign * 22., (x, y, bay)
+            low = self.z_deck + 20.
+            dest = controller(i + 2)
+            wire(name, f"{axis.upper()} home-switch cable",
+                 ((px, py, pz), (px, py, low), (elbow, py, low), (elbow, y, low), (x, y, low),
+                  end, *bay_link(end, dest, front + 11. + 5. * i)),
+                 (f"limit_{axis}", "controller"), witnesses=((ox, py, pz), dest), bend=4.)
+
+        # Fixed interlock, outside the gantry envelope on the right side.
+        ix, iy, iz = self.interlock()["body"]
+        c, sn = math.cos(self.interlock()["angle"]), math.sin(self.interlock()["angle"])
+        ly, lz = AZ15["length"], -13.
+        source = (ix, iy + ly * c - lz * sn, iz + ly * sn + lz * c)
+        x, y = crossings["wire_interlock"]
+        end = (x, y, bay)
+        wire("wire_interlock", "Door interlock cable",
+             (source, (ix, y, source[2]), (x, y, source[2]), end, *bay_link(end, controller(4), front - 6.)),
+             ("interlock_body", "controller"))
+
+        # Two conductors from the head pass through X, then join the X motor
+        # and X switch conductors in the Y carrier. The four share its feed.
+        attach, dst, _ = ports["motor_z"]
+        _, hy, hz = dst
+        zy, zz = self.y_beam0 - 46., self.z_beam + 4.
+        reach = 63.
+        wire("wire_motor_z", "Z stepper cable",
+             ((NEMA_BODY_HALF, zy, zz), (reach, zy, zz), (reach, zy, hz),
+              (reach, hy, hz), dst), ("z_motor", attach), diam=motor, group="head",
+             witnesses=((NEMA_BODY_HALF, zy, zz), port("motor_z")[1]))
+
+        attach, dst, _ = ports["limit_z"]
+        _, hy, hz = dst
+        zx, zy, zz = self.endstop("z")["origin"]
+        pin = (zx + KW12["pin_size"][2], zy, zz - KW12["pins"][1])
+        sx, sy, sz = pin[0], pin[1] - signal / 2, pin[2]
+        reach = 53.
+        wire("wire_limit_z", "Z home-switch cable",
+             ((sx, sy, sz), (reach, sy, sz), (reach, sy, hz), (reach, hy, hz), dst),
+             ("limit_z", attach), group="head", witnesses=(pin, port("limit_z")[1]), bend=4.)
+
+        attach, dst, _ = ports["limit_x"]
+        tx, _, tz = dst
+        ox, oy, oz = self.endstop("x")["origin"]
+        pin = (ox + KW12["pins"][1], oy - KW12["pin_size"][2], oz)
+        sx, sy, sz = pin[0], pin[1], pin[2] + signal / 2
+        ahead = self.y_g0 - 90.
+        wire("wire_limit_x", "X home-switch cable",
+             ((sx, sy, sz), (sx, ahead, sz), (tx, ahead, sz), (tx, ahead, tz), dst),
+             ("limit_x", attach), group="gantry", witnesses=(pin, port("limit_x")[1]), bend=4.)
+
+        attach, dst, _ = ports["motor_x"]
+        tx, _, tz = dst
+        xm, ym, zm = self.x_motor[1], self.y_g0 + self.belt_line + NEMA_BODY_HALF, self.z_xface + 17.
+        bend_y = self.y_g0 + 51.
+        middle_z = self.z_gt + 34.
+        wire("wire_motor_x", "X stepper cable",
+             ((xm, ym, zm), (xm, bend_y, zm), (xm, bend_y, middle_z), (tx, bend_y, middle_z),
+              (tx, bend_y, tz), dst), ("x_motor", attach), diam=motor, group="gantry",
+             witnesses=((xm, ym, zm), port("motor_x", -1)[1]))
+
+        attach, src, _ = ports["bridge_x"]
+        target, dst, _ = ports["bridge_y"]
+        sx, sy, sz = src
+        tx, _, tz = dst
+        bend_y = self.y_g0 + 55.
+        run_z = max(self.z_gt + 49., self.z_beam + 16.)
+        east = sx + 23.
+        wire("wire_chain_bridge", "X-to-Y carrier harness",
+             (src, (east, sy, sz), (east, sy, run_z), (east, bend_y, run_z),
+              (tx, bend_y, run_z), (tx, bend_y, tz), dst),
+             (attach, target), diam=7., group="gantry", sizes=(motor, signal),
+             witnesses=(port("bridge_x")[1], port("bridge_y")[1]))
+
+        attach, src, _ = ports["feed"]
+        x, y = crossings["wire_chain_feed"]
+        end = (x, y, bay)
+        wire("wire_chain_feed", "Y carrier feed to controller",
+             (src, (x, y, src[2]), end, *bay_link(end, controller(5), front - 13.)),
+             (attach, "controller"), diam=9., sizes=(motor, motor, signal, signal),
+             witnesses=(port("feed")[1], controller(5)))
+
+        # Existing rear-side deck lead holes beside the tube are reused.
+        px, py, turned = self.electronics()["psu_laser"]
+        lp, wp, hp = self.psu_envelope()
+        psu_top = self.z_base + self.panel_t + hp
+        laser_bay_z = max(bay, psu_top + 15.)
+        p1, p2 = (px + (wp if turned else lp) / 4, py, psu_top), (px - (wp if turned else lp) / 4, py, psu_top)
+        x, y, z = self.x_hv + 12., self.y_tube + 22., self.z_beam
+        elbow, dest = (x, y, laser_bay_z), (p1[0], y, laser_bay_z)
+        wire("wire_laser_anode", "Laser PSU to tube anode",
+             ((self.x_hv, self.y_tube, z), (x, self.y_tube, z), (x, y, z), elbow, dest, (p1[0], p1[1], laser_bay_z), p1),
+             ("laser_tube", "psu_laser"), diam=hv, bend=6.)
+
+        mx, my, mz = self.meter()["origin"]
+        my += METER["case"][2]
+        half_pitch = METER["terminal_pitch"] / 2
+        meter_in, meter_out = (mx - half_pitch, my, mz), (mx + half_pitch, my, mz)
+        x, y = self.x_out - 10., self.y_tube + 22.
+        v, w = crossings["wire_laser_return"]
+        cathode_y = WATER["od"] + 3.5
+        cathode_z = z - math.sqrt(max(0., (self.r / 2)**2 - cathode_y**2))
+        wire("wire_laser_return", "Tube cathode to current meter",
+             ((self.x_out + 7., self.y_tube + cathode_y, cathode_z), (self.x_out + 7., y, cathode_z),
+              (x, y, cathode_z), (x, y, bay + 7.), (x, front - 14., bay + 7.), (v, front - 14., bay + 7.),
+              (v, w, bay + 7.), (v, w, mz), meter_in),
+             ("laser_tube", "tube_current_meter"), diam=hv, bend=6.)
+        v, w = crossings["wire_meter_return"]
+        meter_bay_z = max(bay - 7., psu_top + 7.)
+        wire("wire_meter_return", "Current meter to laser PSU return",
+             (meter_out, (v, w, mz), (v, w, meter_bay_z), (v, front + 16., meter_bay_z),
+              (p2[0], front + 16., meter_bay_z), (p2[0], p2[1], meter_bay_z), p2),
+             ("tube_current_meter", "psu_laser"), diam=signal)
+        return routes
 
     def service_routes(self) -> list[TubeRoute]:
         """Home-pose paths. Chain interiors carry the unpictured portions of the air hose."""
@@ -653,7 +909,9 @@ class Layout:
         ):
             routes.append(TubeRoute(name, "Air-assist hose", rounded_path(points, AIR["radius"]),
                                     AIR["od"], (AIR["od"] - AIR["bore"]) / 2, "#e07f40", ends, group))
-        return routes
+        routes.append(TubeRoute("exhaust_duct", "Internal exhaust duct", self.exhaust_path(),
+                                EXHAUST["od"], EXHAUST["wall"], "#9da8b2", ("exhaust_plenum", "exhaust_collar")))
+        return [*routes, *self.wire_routes()]
 
     # ------------------------------------------------------------------ panels
     @property
@@ -822,7 +1080,11 @@ class Layout:
         out = []
         for i, (x0, x1) in enumerate(self.guard_segments()):
             n = max(2, math.ceil((x1 - x0 - 40.0) / 300.0) + 1)
-            out += [(i, x0 + 20.0 + (x1 - x0 - 40.0) * k / (n - 1)) for k in range(n)]
+            for k in range(n):
+                x = x0 + 20.0 + (x1 - x0 - 40.0) * k / (n - 1)
+                if i == 0 and abs(x) < EXHAUST["od"] / 2 + 27.:
+                    x = min(x1 - 20., max(x0 + 20., math.copysign(EXHAUST["od"] / 2 + 27., x)))
+                out.append((i, x))
         return out
 
     def y_guard(self) -> float:
