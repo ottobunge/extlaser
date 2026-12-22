@@ -12,7 +12,7 @@ import pytest
 from extlaser import cad
 from extlaser.build import Machine
 from extlaser.layout import HOME_ROOM_MM, LEVER_TRAVEL_MM, Spec
-from extlaser.verify import HOME_STRIKERS, flexible_clearance, placements, ranges
+from extlaser.verify import HOME_STRIKERS, flexible_clearance, flexible_pairs, placements, ranges
 
 pytestmark = pytest.mark.cad
 
@@ -221,3 +221,101 @@ def test_every_picture_holds_its_whole_subject(built):
     assert shots[7]["section"] == f"z={machine.layout.z_mid:.1f}"  # the bay: cut across the underside of the mid rails, so the deck and all above it are gone
     assert all(shot["camera"]["fov"] == 0 for shot in shots if shot["name"] in ("front", "top_open", "cutaway_side", "beam_path", "bay"))  # measured pictures
     assert not list((machine.dir / "designs").glob("display*.design.json"))  # the models made only for pictures are not kept
+
+
+@needs_cli
+def test_flexible_pair_report_measures_all_pairs(built):
+    machine, _ = built
+    detail = json.loads((machine.folder("reports") / "verification.json").read_text())
+    report = detail["flexible_pairs"]
+    assert report["ok"] and report["unchecked_count"] == 0
+    assert report["pair_count"] == math.comb(len(detail["excluded_from_checks"]), 2)
+    assert len(report["pairs"]) == report["pair_count"]
+    assert report["minimum"]["distance_mm"] >= report["required_mm"]
+
+
+@needs_cli
+def test_flexible_pairs_fails_when_a_cable_overlaps_a_chain(built, monkeypatch):
+    machine, _ = built
+    frame = [replace(o, translate=(-2., 0., 0.)) if o.name == "wire_limit_y" else o for o in machine.assembly.frame]
+    monkeypatch.setattr(machine.assembly, "frame", frame)
+    script = machine.folder("scripts") / "overlapping_cable.json"
+    d = machine.design("overlapping_cable")
+    script.write_text(json.dumps(machine.assembly_script(reports=False)))
+    cad.run_script(script, label="overlapping cable", save=d)
+    report = flexible_pairs(machine, d)
+    assert not report["ok"]
+    row, = (r for r in report["pairs"] if r["occurrences"] == ["chain_y", "wire_limit_y"])
+    assert not row["ok"] and row["overlap_mm3"] > 0.
+
+
+def _posed_chain(machine, axis, report):
+    """Build the same envelope as the home model, posed at the reported minimum."""
+    from extlaser.dsl import Script
+    from extlaser.parts import sweep_drag_chain
+
+    chain = machine.layout.chains()[axis]
+    name = f"posed_chain_{axis}"
+    station = report["minimum"]["pose_mm"]
+    s = Script(name)
+    for joint in "XY":
+        interval = report["own_interval_mm"] if joint.lower() == axis else report["cross_interval_mm"]
+        s.add("joint.limits", joint=joint, min=interval[0], max=interval[1])
+        s.add("joint.drive", joint=joint, value=station[joint])
+    other = "YX"[chain.axis]
+    sweep_drag_chain(s, axis, chain.path_at(station[axis.upper()], station[other]), name)
+    return s, name
+
+
+@needs_cli
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_chain_clearance_bound_agrees_with_a_posed_kernel_sweep(built, axis):
+    machine, _ = built
+    detail = json.loads((machine.folder("reports") / "verification.json").read_text())
+    report = detail["chain_travel"]
+    assert report["ok"]
+    entry = report["chains"][f"chain_{axis}"]
+    s, name = _posed_chain(machine, axis, entry)
+    ignore = {f"chain_{axis}_{end}" for end in ("fixed", "moving")}
+    against = [body for body, occurrence in placements(machine, include_flexible=True).items()
+               if occurrence not in machine.assembly.flexible_routes().keys() | ignore]
+    s.add("inspect.clearance", bodies=[name], against=against, nearest=1)
+    script = machine.folder("scripts") / f"{name}.json"
+    script.write_text(json.dumps(s.as_dict()))
+    r = cad.run_script(script, label=name, inp=machine.design(machine.id))["results"][-1]
+    assert not r["unchecked"] and not r["overlaps"]
+    exact, = r["nearest"][name]
+    gap = entry["minimum"]["distance_mm"]
+    assert exact["distance_mm"] >= gap - 1e-6
+    assert exact["distance_mm"] - gap < 1.5
+
+
+@needs_cli
+def test_chain_travel_fails_on_kernel_measured_obstacle(built):
+    from extlaser.chain_verify import chain_travel, obstacles
+
+    machine, _ = built
+    detail = json.loads((machine.folder("reports") / "verification.json").read_text())
+    entry = detail["chain_travel"]["chains"]["chain_y"]
+    s, name = _posed_chain(machine, "y", entry)
+    chain = machine.layout.chains()["y"]
+    y = entry["minimum"]["pose_mm"]["Y"]
+    start, end = chain.path_at(y)[0].start, chain.path_at(y)[0].end
+    s.box("test_obstacle", (start[0] + 11., (start[1] + end[1]) / 2, start[2] - 2.), (6., 6., 4.))
+    s.add("inspect.clearance", pairs=[[name, "test_obstacle"]], nearest=1)
+    script = machine.folder("scripts") / "blocked_chain.json"
+    script.write_text(json.dumps(s.as_dict()))
+    design = machine.design("blocked_chain")
+    result = cad.run_script(script, label="blocked chain", inp=machine.design(machine.id), save=design)["results"][-1]
+    assert result["overlaps"] and not result["unchecked"]
+    # This additional obstacle is a grounded rigid block.
+    from extlaser.assembly import Occ
+
+    machine.assembly.frame.append(Occ("test_obstacle", "test_obstacle", (0., 0., 0.)))
+    try:
+        rigid = obstacles(machine, design, {"test_obstacle": "test_obstacle"})
+        report, room = chain_travel(machine, rigid, detail["homing_room"])
+    finally:
+        machine.assembly.frame.pop()
+    assert not report["ok"] and report["chains"]["chain_y"]["minimum"]["distance_mm"] == 0.
+    assert room["Y"]["home"]["limiter"] == "chain_y"

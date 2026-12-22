@@ -191,7 +191,8 @@ The striker meets the free roller at the nominal home position. A 45° lead-in
 depresses the roller through 6 mm, then a straight section holds that lift.
 The estimated switch closure lies within that 6 mm of lever movement, based
 on the Omron D2F roller lever data. The build checks that every homing end
-has at least 10 mm of additional axis travel before any other rigid contact.
+has at least 10 mm of additional axis travel before rigid contact or a
+chain travel limit.
 The X and Y guides support the full carriage blocks through that allowance.
 The deck opening also clears the nozzle through X homing with Z down. The
 far ends have no switch input, so the controller's software travel limits
@@ -202,8 +203,9 @@ The room check in `reports/verification.json` sweeps each joint outward from
 both limits, including its attached moving groups. The model splits the
 housing and free lever for this check, so the striker can pass its own
 lever while the housing and bracket stay in the check. Existing sliding
-contacts may continue at their starting depth. The reported room is the
-last clear travel on the CAD sweep, refined to 0.02 mm at the first new contact.
+contacts may continue at their starting depth. The rigid limit is the last
+clear travel on the CAD sweep, refined to 0.02 mm at the first new contact.
+The chain checks can shorten that room and the report names the limiter.
 
 | Default axis | Home room | First contact | Far room | First contact |
 | --- | ---: | --- | ---: | --- |
@@ -280,11 +282,19 @@ stocks include the lengths inside the chains. Match the connectors,
 grommets, strain relief and service loops to the actual hardware during
 assembly. The CAD wire diameters describe routing envelopes.
 
-The belts, hoses, drag chains, exhaust duct and wires are excluded from
-rigid interference, travel and support checks because they are modelled
-once at the home pose. The report checks both end seats to 0.6 mm and
-clearance of at least 3 mm from unrelated rigid parts at that pose. It
-also checks the wires for 10 mm clearance from the beam and mirrors.
+The belts, hoses, drag chains, exhaust duct and wires have their own
+checks. At the modelled pose the report checks both end seats to 0.6 mm,
+at least 3 mm clearance from unrelated rigid parts, and at least 0.5 mm
+between every flexible pair. Wire routes also clear the beam and mirrors
+by at least 10 mm.
+
+The `chain_travel` check redraws the links' envelope at intervals of at
+most 0.5 mm through the full rigid travel and overtravel. It uses SolidCraft's
+rigid part bounds and the chain's straight and curved geometry to bound
+clearance over the entire other axis. The report includes a lower bound
+between the sampled poses. The check requires a valid return,
+at least 20 mm of upper straight run at home overtravel, and at least 3 mm
+of clearance from rigid parts other than the chain's own brackets.
 
 ## The electronics bay
 
@@ -385,10 +395,14 @@ With `solidcraft-cli`:
 * at the work envelope's corners, with Z up, and with the door half and fully
   open, no two parts may overlap;
 * the checked bodies form one connected group;
+* the kernel measures all 300 flexible pairs at the modelled pose, and
+  every pair meets clearance;
+* both drag chains clear the rigid assembly through travel and overtravel,
+  and the combined room names the limiter at each end;
 * the STLs of the printed parts enclose the same volume as their solids.
 
-The default build has 84 distinct parts in 195 placements. Its rigid-body
-verification covers 192 bodies, 14 poses and four sweeps.
+The default build has 114 distinct parts in 226 placements. Its rigid-body
+verification covers 201 bodies, 14 poses and four sweeps.
 
 A build prints the verdict and exits with status 1 if any check fails;
 `reports/verification.json` holds the detail.

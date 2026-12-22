@@ -12,17 +12,20 @@ The CAD kernel answers each check using the modelled solids:
   can still float: a motor 2 mm above its tower passes the other checks.
   `inspect.clearance` lists every pair of bodies nearer than a washer, and
   a body joined to nothing by that list hangs in the air.
-* flexible clearance: are the modelled ends seated, and are the representative
-  routes clear of unrelated rigid parts at home?
+* flexible clearance: are the modelled ends seated and clear of rigid parts at home?
+* flexible pairs: are all flexible bodies separated at home?
+* chain travel: do both chain envelopes clear the rigid assembly through overtravel?
 """
 from __future__ import annotations
 
 import json
+from itertools import combinations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import cad
 from .assembly import SUBS
+from .chain_verify import chain_travel, obstacles
 from .layout import HOME_ROOM_MM, LEVER_TRAVEL_MM
 from .parts import kw12_switch
 
@@ -40,6 +43,7 @@ STEP = {"Y": 10.0, "X": 10.0, "Z": 5.0, "door": 5.0}
 # that joins two modelled bodies is thicker than the washer under an idler.
 CONTACT_MM = 0.6
 FLEXIBLE_CLEARANCE_MM = 3.0
+PAIR_CLEARANCE_MM = 0.5
 OPTICAL_CLEARANCE_MM = 10.0
 END_PROBE_RADIUS_MM = 0.02
 CAD_TOLERANCE_MM = 1e-6
@@ -232,10 +236,68 @@ def flexible_clearance(machine: Machine, design: Path | None = None) -> dict:
             "optical_required_mm": OPTICAL_CLEARANCE_MM, "occurrences": measured}
 
 
-def homing_room(machine: Machine, budget_s: int = 300) -> dict:
-    """Sweep out from each software limit with extended joints and no flexible parts.
+def pair_clearance_result(bodies: dict[str, str], result: dict) -> dict:
+    """Check that the kernel supplied a usable measurement for every requested pair."""
+    expected = {tuple(sorted(pair)) for pair in combinations(bodies.values(), 2)}
+    distances = {}
+    overlaps = {}
+    unchecked = {}
+    for body, neighbors in result["nearest"].items():
+        for item in neighbors:
+            pair = tuple(sorted((bodies[body], bodies[item["body"]])))
+            distances[pair] = item["distance_mm"]
+    for row in result["overlaps"]:
+        pair = tuple(sorted((bodies[row["a"]], bodies[row["b"]])))
+        overlaps[pair] = row["volume_mm3"]
+        distances[pair] = 0.
+    for row in result["unchecked"]:
+        if row["b"] is not None:
+            pair = tuple(sorted((bodies[row["a"]], bodies[row["b"]])))
+            unchecked[pair] = row["reason"]
+    rows = []
+    for pair in sorted(expected):
+        distance = distances.get(pair)
+        complete = distance is not None and pair not in unchecked
+        row = {
+            "occurrences": list(pair),
+            "distance_mm": round(distance, 6) if distance is not None else None,
+            "ok": complete and pair not in overlaps and distance >= PAIR_CLEARANCE_MM - CAD_TOLERANCE_MM,
+        }
+        if pair in overlaps:
+            row["overlap_mm3"] = overlaps[pair]
+        if not complete:
+            row["reason"] = unchecked.get(pair, "missing clearance measurement")
+        rows.append(row)
+    minimum = min((row for row in rows if row["distance_mm"] is not None),
+                  key=lambda row: row["distance_mm"], default=None)
+    return {
+        "ok": not (result["truncated"] or result["unchecked_count"]) and all(row["ok"] for row in rows),
+        "truncated": result["truncated"],
+        "unchecked_count": result["unchecked_count"],
+        "required_mm": PAIR_CLEARANCE_MM,
+        "pair_count": len(expected),
+        "minimum": minimum,
+        "pairs": rows,
+    }
 
-    Flexible paths only describe the home pose and have their own check.
+
+def flexible_pairs(machine: Machine, design: Path | None = None) -> dict:
+    """Measure all unordered flexible pairs on the complete home-pose assembly."""
+    routes = machine.assembly.flexible_routes()
+    bodies = {body: name for body, name in placements(machine, include_flexible=True).items() if name in routes}
+    script = machine.folder("scripts") / "flexible_pairs.json"
+    script.write_text(json.dumps({"title": "Flexible pairs at home", "commands": [{
+        "command": "inspect.clearance", "params": {"pairs": list(combinations(bodies, 2)), "nearest": len(bodies) - 1},
+    }]}))
+    result, = cad.run_script(script, label="flexible pairs", inp=design or machine.design(machine.id))["results"]
+    return pair_clearance_result(bodies, result)
+
+
+def homing_room(machine: Machine, budget_s: int = 300) -> dict:
+    """Measure the rigid overtravel limits for the chain envelope check.
+
+    The rigid sweep omits flexible parts. Chain clearance can shorten this
+    interval when the combined room is reported by verify().
     """
     scripts = machine.folder("scripts")
     omitted = tuple(machine.assembly.flexible_routes())
@@ -295,7 +357,7 @@ def homing_room(machine: Machine, budget_s: int = 300) -> dict:
 
 
 def verify(machine: Machine, budget_s: int = 300) -> dict:
-    """Check rigid parts through travel and flexible parts at their modelled pose."""
+    """Check rigid parts and chains through travel, and all flexible bodies at home."""
     omitted = tuple(machine.assembly.flexible_routes())
     subdesigns = {group: f"sub_{group}_checks" for group, occurrences in machine.assembly.groups.items()
                   if any(o.name in omitted for o in occurrences)}
@@ -311,9 +373,13 @@ def verify(machine: Machine, budget_s: int = 300) -> dict:
         cad.run_script(path, label="assembly checks", save=design)
         room = homing_room(machine, budget_s)
         report = _verify(machine, design, budget_s)
+        travel, room = chain_travel(machine, obstacles(machine, design, placements(machine)), room)
         report["homing_room"] = room
+        report["chain_travel"] = travel
         report["flexible_clearance"] = flexible_clearance(machine)
-        report["ok"] &= all(end["ok"] for axis in AXIS for end in room[axis].values()) and report["flexible_clearance"]["ok"]
+        report["flexible_pairs"] = flexible_pairs(machine)
+        report["ok"] &= all(end["ok"] for axis in AXIS for end in room[axis].values())
+        report["ok"] &= all(report[key]["ok"] for key in ("chain_travel", "flexible_clearance", "flexible_pairs"))
         return report
     finally:
         design.unlink(missing_ok=True)

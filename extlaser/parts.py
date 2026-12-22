@@ -27,6 +27,7 @@ from .layout import (
     ChainBracket,
     DragChain,
     Layout,
+    PathSegment,
     TubeRoute,
 )
 
@@ -1135,22 +1136,27 @@ def service_tube(route: TubeRoute) -> Part:
                  desc, s, "tube", route.colour, flexible=True)
 
 
-def drag_chain(axis: str, chain: DragChain) -> Part:
-    """Sweep the hollow envelope of the chain links around the return bend."""
-    name = f"chain_{axis}"
-    links = round(chain.length / CHAIN["pitch"])
-    desc = f"{axis.upper()} drag chain, 15 x 20 mm inside, R38, {links} links, {chain.length:g} mm"
-    s = Script(desc)
-    path = s.path3d("route", chain.path)
+def sweep_drag_chain(s: Script, axis: str, segments: tuple[PathSegment, ...], body: str) -> None:
+    """Sweep the hollow chain envelope along its posed straight runs and return."""
+    path = s.path3d("route", segments)
     w, h = CHAIN["width"] / 2, CHAIN["height"] / 2
     wi, hi = CHAIN["inside_width"] / 2, CHAIN["inside_height"] / 2
     across = (0, 1, 0) if axis == "x" else (-1, 0, 0)
-    s.add("sketch.create", name="section", plane={"origin": chain.fixed, "x_dir": across, "y_dir": (0, 0, 1)})
+    s.add("sketch.create", name="section", plane={"origin": segments[0].start, "x_dir": across, "y_dir": (0, 0, 1)})
     s.sketch_rect((-w, -h), (w, h))
     s.sketch_rect((-wi, -hi), (wi, hi))
     s.add("sketch.finish")
     s.add("solid.sweep", sketch="section", path_sketch="route", path=path, profiles=[{"point": (w - 1, 0)}],
-          body_name="chain")
+          body_name=body)
+
+
+def drag_chain(axis: str, chain: DragChain) -> Part:
+    """Draw the chain at the modelled pose and describe its exact stock length."""
+    name = f"chain_{axis}"
+    links = round(chain.length / CHAIN["pitch"])
+    desc = f"{axis.upper()} drag chain, 15 x 20 mm inside, R38, {links} links, {chain.length:g} mm"
+    s = Script(desc)
+    sweep_drag_chain(s, axis, chain.path, "chain")
     return _part(name, s.title, "purchased", f"PUR-CHAIN-{axis.upper()}", desc, s, "chain", BLACK,
                  material="electronics", flexible=True)
 
@@ -1196,7 +1202,7 @@ def exhaust_plenum(L: Layout) -> Part:
     first, first_up, first_height = stations[0]
     mouth = ((first[0], first[1] - 1., first[2]), first_up, first_height)
     inner_end = tuple(p - v * lip for p, v in zip(last, normal, strict=True))
-    outer = profile(stations, 0.)
+    outer = L.exhaust_plenum_outline()
     inner = profile((mouth, *stations[1:-1], (inner_end, up, stations[-1][2])), wall)
     for name, points, breadth in (("plenum", outer, 2 * half), ("inside", inner, 2 * (half - wall))):
         s.add("sketch.create", name=name, plane={

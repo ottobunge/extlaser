@@ -61,6 +61,7 @@ class FlexibleRoute:
     """End witnesses on the material of the route, and other drive mates it runs on."""
     ends: tuple[tuple[str, Point], tuple[str, Point]]
     drive_mates: tuple[str, ...] = ()
+    exclusion_reason: str = FLEXIBLE_REASON
 
     @property
     def attached(self) -> set[str]:
@@ -112,7 +113,7 @@ class Assembly:
         for axis, chain in L.chains().items():
             ends = tuple((f"chain_{axis}_{end}", (x, y, z + (CHAIN["height"] + CHAIN["inside_height"]) / 4))
                          for end, (x, y, z) in (("fixed", chain.fixed), ("moving", chain.moving)))
-            routes[f"chain_{axis}"] = FlexibleRoute(ends)
+            routes[f"chain_{axis}"] = FlexibleRoute(ends, exclusion_reason="drag chain: covered by chain_travel")
         for route in L.service_routes():
             start, end = route.path[0].start, route.path[-1].end
             # At a barb the bore edge seats against the barb tip. At a chain
@@ -133,7 +134,7 @@ class Assembly:
         return routes
 
     def excluded_from_checks(self) -> dict[str, str]:
-        return dict.fromkeys(self.flexible_routes(), FLEXIBLE_REASON)
+        return {name: route.exclusion_reason for name, route in self.flexible_routes().items()}
 
     # ------------------------------------------------------------------ placements
     def _place(self) -> None:

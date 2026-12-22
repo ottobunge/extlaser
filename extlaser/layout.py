@@ -700,6 +700,12 @@ class Layout:
             (path[0].start, (0., math.sin(incline), math.cos(incline)), EXHAUST["plenum_width"]),
         )
 
+    def exhaust_plenum_outline(self) -> list[tuple[float, float]]:
+        """Outside outline of the folded plenum in the YZ plane."""
+        sections = self.exhaust_plenum()
+        return [(p[1] + sign * v[1] * h / 2, p[2] + sign * v[2] * h / 2)
+                for sign, stations in ((1, sections), (-1, sections[::-1])) for p, v, h in stations]
+
     def exhaust_guard_opening(self) -> tuple[float, float, float, float]:
         """Clearance around the plenum in the rear guard, below the optical line."""
         half = EXHAUST["od"] / 2 + 6.

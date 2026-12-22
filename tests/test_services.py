@@ -24,7 +24,10 @@ def test_only_the_flexible_occurrences_are_excluded(layout):
     flexible = {o.name for o in all_occurrences if parts[o.part].flexible}
     exclusions = assembly.excluded_from_checks()
     assert flexible == FLEXIBLE_OCCURRENCES == exclusions.keys()
-    assert set(exclusions.values()) == {"flexible or compliant part: representative home-pose route"}
+    for name in flexible:
+        expected = ("drag chain: covered by chain_travel" if name in {"chain_x", "chain_y"}
+                    else "flexible or compliant part: representative home-pose route")
+        assert exclusions[name] == expected
     for route in assembly.flexible_routes().values():
         assert route.attached <= {o.name for o in all_occurrences} - flexible
 
