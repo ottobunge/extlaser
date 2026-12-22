@@ -270,9 +270,12 @@ machine and are listed in the BOM.
 The Y motors and both Y home switches route through the deck to the
 controller bay. The X motor and X home switch feed into the Y carrier.
 The Z motor and Z home switch feed into the X carrier and cross to the
-Y carrier behind the gantry. The interlock cable goes down the right side.
-The tube leads use the existing rear-side lead holes in the deck, and the
-two current meter connections use the holes below the meter. Cable
+Y carrier behind the gantry. Each cable ends at a bracket exit, and the
+carrier feed crosses above the air hose before dropping through the deck.
+The bay crossings use separate rows and heights. The interlock cable goes
+down the right side. The deck holes behind the tube follow its leads. The
+anode hole shifts to the right of the exhaust when the tube end lies over
+the duct. The two current meter connections use the holes below the meter. Cable
 stocks include the lengths inside the chains. Match the connectors,
 grommets, strain relief and service loops to the actual hardware during
 assembly. The CAD wire diameters describe routing envelopes.

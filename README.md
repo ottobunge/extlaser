@@ -135,7 +135,7 @@ All eight are of the default machine, straight from `task build`.  A build write
 | ![Lid off, from above](docs/renders/top_open.png) | ![Cut at beam height, from above](docs/renders/beam_path.png) |
 | The lid is off and its centre support rail still spans the chamber. The dark U-shaped runs are the drag chains. The grey exhaust duct passes beneath the tube, and the orange line carries air. | The section at beam height cuts across the tube, X chain return and several cable risers. |
 | ![Cut across the top of the bay](docs/renders/bay.png) | ![Front wall and door cut away](docs/renders/cutaway_front.png) |
-| The section shows the controller, power supplies and cable runs below the deck rails. | The front section exposes the chamber and bay. It cuts through the X chain and the cables at the front of the bay. |
+| The section shows the controller, power supplies and staggered cable runs. The cut plane clips the cable risers at the deck rails. | The front section exposes the chamber and bay. It cuts through the X chain and the cables at the front of the bay. |
 | ![Cut through the head, from the right](docs/renders/cutaway_side.png) | ![The head group on its own](docs/renders/sub_head.png) |
 | The side section shows the hollow intake and duct under the tube, along with the brass fittings for the external hoses. | The head group on its own: its printed carrier with the rail block and the two belt clamps, the Z motor, lead screw and guide rod, and the turning mirror on its 45 degree mount. The cables enter the X chain at the blue bracket. The orange air line connects to the nozzle on the lens carriage in the assembly. |
 

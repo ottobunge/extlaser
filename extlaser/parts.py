@@ -1409,7 +1409,7 @@ def panels(L: Layout) -> list[Part]:
             holes.append((x + dx + ox, L.y_guard() - 3.0 - oy, 4.5))
     for x in (L.x_out - 12.0, L.x_hv + 12.0):  # water and HV leads
         for y in (L.y_tube - 22.0, L.y_tube + 22.0):
-            holes.append((x + ox, y - oy, 20.0))
+            holes.append(((L.anode_drop_x() if x > L.x_out and y > L.y_tube else x) + ox, y - oy, 20.0))
     for x, y in ((Li / 2 - 60.0, L.y_m - 60.0), (L.xL + 70.0, L.y_m - 70.0), (0.0, L.y_m + 40.0)):  # cable grommets
         holes.append((x + ox, y - oy, 30.0))
     holes.extend((x + ox, y - oy, DECK_CABLE_HOLE) for x, y in L.deck_cable_crossings().values())
