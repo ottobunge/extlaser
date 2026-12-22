@@ -16,12 +16,15 @@ from .layout import (
     BRACKET,
     BULKHEAD,
     CHAIN,
+    CRADLE_BASE_HALF,
     CRADLE_UPRIGHT_HALF,
     DECK_CABLE_HOLE,
     EXHAUST,
     FOOT,
+    GUARD_HOLDER_WIDTH,
     KW12,
     METER,
+    MOTOR_TOWER_HALF,
     RAIL_BLOCK_LENGTH,
     STOP_CAM,
     WATER,
@@ -422,7 +425,7 @@ def _printed(name, title, pn, desc, s, body, bbox=None) -> Part:
 
 def _tower(L: Layout, s: Script, z_plate: float, top_holes, motor_slots: bool, body: str) -> None:
     """A printed pedestal on the deck (z = 0): 64 x 36 base, hollow 36 x 36 column, 50 x 50 top plate."""
-    s.box(body, (-32, -18, 0), (64, 36, 6))
+    s.box(body, (-MOTOR_TOWER_HALF, -18, 0), (2 * MOTOR_TOWER_HALF, 36, 6))
     s.box("walls", (-18, -18, 6), (36, 36, z_plate - 6))
     s.box("top", (-25, -25, z_plate), (50, 50, 6))
     s.join(body, ["walls", "top"])
@@ -457,7 +460,7 @@ def motor_tower(L: Layout) -> Part:
             _cut_mount_slot(s, "tower", x, y, -1.0, z_plate + 1.0, 6.5, 5.0, along_x=False)
     for x, y in L.tower_foot_holes:
         s.cut_cyl("tower", (x, y, z_plate - 1.0), 8.0, 6.0)  # tool access to the deck screws
-    return _printed("motor_tower", "Y motor tower", "PRN-YTOWER", "Y motor tower: pedestal for a NEMA17 over its belt pulley", s, "tower", bbox=((-32.0, -25.0, 0.0), (32.0, 25.0, z_plate + 6.0)))
+    return _printed("motor_tower", "Y motor tower", "PRN-YTOWER", "Y motor tower: pedestal for a NEMA17 over its belt pulley", s, "tower", bbox=((-float(MOTOR_TOWER_HALF), -25.0, 0.0), (float(MOTOR_TOWER_HALF), 25.0, z_plate + 6.0)))
 
 
 def m1_tower(L: Layout) -> Part:
@@ -465,7 +468,7 @@ def m1_tower(L: Layout) -> Part:
     z_plate = L.z_beam - 18.0 - 6.0 - L.z_deck
     s = Script("M1 tower")
     _tower(L, s, z_plate, [(-15.0, 0.0, 4.2), (15.0, 0.0, 4.2), (0.0, 21.0, 8.0)], False, "tower")
-    return _printed("m1_tower", "M1 tower", "PRN-M1TOWER", "Pedestal carrying mirror M1 at beam height", s, "tower", bbox=((-32.0, -25.0, 0.0), (32.0, 25.0, z_plate + 6.0)))
+    return _printed("m1_tower", "M1 tower", "PRN-M1TOWER", "Pedestal carrying mirror M1 at beam height", s, "tower", bbox=((-float(MOTOR_TOWER_HALF), -25.0, 0.0), (float(MOTOR_TOWER_HALF), 25.0, z_plate + 6.0)))
 
 
 def mirror_mount_v() -> Part:
@@ -747,7 +750,7 @@ def tube_cradle(L: Layout) -> Part:
     """Tube cradle on the deck.  Origin: cradle station on the tube axis; saddle for the tube at beam height."""
     r, zc = L.r, L.z_beam - L.z_deck
     s = Script("Tube cradle")
-    s.box("cradle", (-20, -(r + 18), 0), (40, 2 * r + 36, 6))
+    s.box("cradle", (-CRADLE_BASE_HALF, -(r + 18), 0), (2 * CRADLE_BASE_HALF, 2 * r + 36, 6))
     s.box("plate", (-CRADLE_UPRIGHT_HALF, -(r + 8), 0), (2 * CRADLE_UPRIGHT_HALF, 2 * r + 16, zc + r + 4))
     s.join("cradle", ["plate"])
     s.cut_cyl("cradle", (-5, 0, zc), 10.0, 2 * r, axis="X")  # the saddle: the tube's own diameter, so it rests in it
@@ -805,8 +808,8 @@ def bed_hanger(L: Layout) -> Part:
 def panel_holder() -> Part:
     """Holds the bottom edge of the tube guard: 40 x 16 x 20 with a 6.4 slot, bolted to the deck."""
     s = Script("Panel holder")
-    s.box("holder", (-20, -8, 0), (40, 16, 20))
-    s.cut_box("holder", (-20.5, -3.2, 4), (41, 6.4, 16.5))
+    s.box("holder", (-GUARD_HOLDER_WIDTH // 2, -8, 0), (GUARD_HOLDER_WIDTH, 16, 20))
+    s.cut_box("holder", (-GUARD_HOLDER_WIDTH / 2 - 0.5, -3.2, 4), (GUARD_HOLDER_WIDTH + 1, 6.4, 16.5))
     for x in (-14.0, 14.0):
         s.cut_cyl("holder", (x, 0, -1), 5.0, 4.5)
     s.cut_cyl("holder", (0, -9, 14), 18.0, 3.2, axis="Y")  # a screw into the guard's face

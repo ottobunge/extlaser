@@ -15,6 +15,16 @@ tasks:
     cmds:
       - python -m pytest tests -q -m ""
 
+  test:matrix:
+    desc: "Construct all 4,620 layouts and check the exhaust-to-tube clearance without CAD."
+    cmds:
+      - python -m extlaser matrix
+
+  test:sweep:
+    desc: "Build and verify the 11 sweep machines with solidcraft-cli."
+    cmds:
+      - bash sweep.sh {{.CLI_ARGS}}
+
   show:
     desc: "Print a machine's numbers without building it (default: the 400 x 300 x 50 mm, 50 W machine)."
     cmds:

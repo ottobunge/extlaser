@@ -4,7 +4,24 @@ import math
 import pytest
 
 from extlaser.assembly import Assembly
-from extlaser.layout import BULKHEAD, CHAIN, CHAIN_HOME_ALLOWANCE, DECK_CABLE_HOLE, EXHAUST, LASER_LEAD_OD, Layout, Spec
+from extlaser.layout import (
+    BRACKET,
+    BULKHEAD,
+    CHAIN,
+    CHAIN_HOME_ALLOWANCE,
+    CRADLE_BASE_HALF,
+    DECK_CABLE_HOLE,
+    EXHAUST,
+    FLEXIBLE_CLEARANCE_MM,
+    GUARD_HOLDER_WIDTH,
+    LASER_LEAD_OD,
+    MOTOR_TOWER_HALF,
+    PAIR_CLEARANCE_MM,
+    WATER,
+    Layout,
+    Spec,
+    matrix_specs,
+)
 from extlaser.parts import all_parts
 from extlaser.verify import _flexible_result
 
@@ -82,7 +99,7 @@ def test_wiring_penetrations_and_exhaust_opening_follow_the_layout(layout):
 @pytest.mark.parametrize("spec", [Spec(100, 100, 10, 40), Spec(100, 1500, 20, 130)])
 def test_narrow_exhaust_clears_the_west_cradle(spec):
     layout = Layout(spec)
-    wide = Layout(Spec(150, spec.y_travel, spec.z_travel, spec.tube_power))
+    wide = Layout(Spec(150, spec.y_travel, 50, spec.tube_power))
     assert wide.exhaust_x == 0
     assert wide.exhaust_diameter == EXHAUST["od"]
     assert layout.exhaust_diameter == 75
@@ -92,6 +109,116 @@ def test_narrow_exhaust_clears_the_west_cradle(spec):
     assert left < layout.exhaust_x - layout.exhaust_plenum_width / 2
     assert right > layout.exhaust_x + layout.exhaust_plenum_width / 2
     test_wiring_penetrations_and_exhaust_opening_follow_the_layout(layout)
+
+
+def test_exhaust_and_tube_clearance_across_the_matrix():
+    for spec in matrix_specs():
+        layout = Layout(spec)
+        assert layout.exhaust_tube_gap() >= FLEXIBLE_CLEARANCE_MM, spec
+
+
+def test_exhaust_reduction_follows_the_actual_tube_diameter():
+    wide = Layout(Spec(400, 300, 10, 50))
+    tight = Layout(Spec(400, 300, 10, 50, tube_diameter=60))
+    assert wide.exhaust_diameter == 100
+    assert tight.exhaust_x == wide.exhaust_x == 0.
+    assert tight.exhaust_diameter == 75
+    assert tight.exhaust_tube_gap() == pytest.approx(24.832, abs=0.001)
+    assert tight.exhaust_outlet() == pytest.approx((0., tight.rear_panel_y, tight.z_deck + EXHAUST["rear_height"]))
+    test_wiring_penetrations_and_exhaust_opening_follow_the_layout(tight)
+
+
+def test_rear_lid_braces_clear_the_water_hose_lanes():
+    layout = Layout(Spec(400, 300, 30, 80))
+    for x, _, _ in layout.water_ports():
+        for brace_x in layout.top_y_x:
+            gap = abs(x - brace_x) - (BRACKET["size"] + WATER["od"]) / 2
+            assert gap >= FLEXIBLE_CLEARANCE_MM
+
+
+def test_tube_supports_clear_each_other_on_the_short_east_guard():
+    layout = Layout(Spec(1200, 100, 10, 130))
+    gap = layout.cradles[1] - CRADLE_BASE_HALF - (layout.x_motor[1] + MOTOR_TOWER_HALF)
+    assert gap >= FLEXIBLE_CLEARANCE_MM
+    west, east = layout.guard_segments()[1]
+    assert east - west < 2 * GUARD_HOLDER_WIDTH
+    assert [x for segment, x in layout.guard_holders() if segment == 1] == [(west + east) / 2]
+
+
+def test_grown_front_psu_and_anode_clear_the_cable_lanes_and_bed_frame():
+    layout = Layout(Spec(1200, 200, 20, 130))
+    x, y, turned = layout.electronics()["psu_laser"]
+    length, width, _ = layout.psu_envelope()
+    assert x == 0 and not turned
+    motor_x = layout.deck_cable_crossings()["wire_motor_l"][0]
+    assert abs(motor_x) - length / 2 >= FLEXIBLE_CLEARANCE_MM
+    route = next(r for r in layout.wire_routes() if r.name == "wire_laser_anode")
+    along_bed = max((s for s in route.path if s.through is None), key=lambda s: abs(s.start[1] - s.end[1]))
+    assert along_bed.start[0] == along_bed.end[0]
+    assert along_bed.start[0] - route.diameter / 2 >= layout.X / 2 + 17. + 28. + FLEXIBLE_CLEARANCE_MM
+    across_front, = (s for s in route.path if s.through is None and s.start[1] == s.end[1] == y and s.start[0] != s.end[0])
+    assert across_front.start[1] + route.diameter / 2 < -layout.Y / 2 - 37.
+    assert y + width / 2 <= -layout.Y / 2 - 40.
+
+
+def test_right_limit_drop_clears_the_side_psu():
+    for spec in (Spec(1000, 100, 50, 130), Spec(600, 100, 10, 150)):
+        layout = Layout(spec)
+        x, _, turned = layout.electronics()["psu_laser"]
+        length, width, _ = layout.psu_envelope()
+        psu_left_x = x - (width if turned else length) / 2
+        crossing, y = layout.deck_cable_crossings()["wire_limit_yr"]
+        route = next(r for r in layout.wire_routes() if r.name == "wire_limit_yr")
+        assert psu_left_x - crossing - route.diameter / 2 >= FLEXIBLE_CLEARANCE_MM
+        drop, = (s for s in route.path if s.start[:2] == s.end[:2] == (crossing, y))
+        assert drop.start[2] > layout.z_deck > drop.end[2]
+
+
+def test_feed_turn_clears_both_motor_port_lanes():
+    layout = Layout(Spec(1200, 100, 10, 130))
+    routes = {route.name: route for route in layout.wire_routes()}
+    feed = routes["wire_chain_feed"]
+    turn, = (s for s in feed.path if s.start[:2] == s.end[:2] and s.start[1] == layout.y_front + 51.)
+    for name in ("wire_motor_l", "wire_motor_r"):
+        motor = routes[name]
+        gap = abs(turn.start[0] - motor.path[-1].end[0]) - (feed.diameter + motor.diameter) / 2
+        assert gap >= PAIR_CLEARANCE_MM
+
+
+def test_feed_enters_the_rotated_controller_from_the_rear():
+    layout = Layout(Spec(400, 200, 20, 40))
+    assert layout.electronics()["controller_octopus"][2]
+    routes = {route.name: route for route in layout.wire_routes()}
+    feed = routes["wire_chain_feed"]
+    terminal = feed.path[-1].end
+    turn, = (s for s in feed.path if s.start[:2] == s.end[:2] and s.start[2] - s.end[2] >= 20
+             and s.start[1] == terminal[1] + 11.)
+    assert turn.start[1] > routes["wire_interlock"].path[-1].end[1] + feed.diameter
+
+
+def test_under_bed_anode_clears_the_hanging_bed_frame():
+    for spec in (Spec(1000, 200, 10, 100), Spec(1200, 300, 10, 130)):
+        layout = Layout(spec)
+        route = next(r for r in layout.wire_routes() if r.name == "wire_laser_anode")
+        _, psu_y, _ = layout.electronics()["psu_laser"]
+        psu_depth = layout.psu_envelope()[1]
+        rear_rail_y = layout.Y / 2 + 27.
+        rear_crossing, = (s for s in route.path if s.start[1] > rear_rail_y > s.end[1])
+        assert rear_crossing.start[2] == rear_crossing.end[2]
+        bed_rail_bottom = next(m.centre[2] - 10. for m in layout.members if m.name == "bed_x_rear")
+        assert bed_rail_bottom - rear_crossing.start[2] - route.diameter / 2 >= FLEXIBLE_CLEARANCE_MM
+        psu_edge, = (s for s in route.path if s.start[1] > psu_y + psu_depth / 2 > s.end[1])
+        assert min(psu_edge.start[2], psu_edge.end[2]) - route.diameter / 2 >= route.path[-1].end[2]
+
+
+def test_side_psu_anode_clears_the_rear_mid_rail_bracket():
+    layout = Layout(Spec(600, 100, 10, 100))
+    route = next(r for r in layout.wire_routes() if r.name == "wire_laser_anode")
+    _, psu_y, _ = layout.electronics()["psu_laser"]
+    _, min_y, max_x, max_y = next(b.footprint() for b in layout.brackets if b.name == "bracket_22")
+    lane, = (s for s in route.path if s.start[1] > max_y and min_y > s.end[1] > psu_y)
+    assert lane.start[0] == lane.end[0]
+    assert lane.start[0] - max_x - route.diameter / 2 >= FLEXIBLE_CLEARANCE_MM
 
 
 @pytest.mark.parametrize("x", [400., 550., 571., 571.6, 590., 1478.01, 1500.])

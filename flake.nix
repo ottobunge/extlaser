@@ -24,6 +24,18 @@
         default = cliFor (pkgsFor system);
       });
 
+      checks = forAllSystems (system:
+        let pkgs = pkgsFor system;
+        in {
+          layout-matrix = pkgs.runCommand "extlaser-layout-matrix" {
+            nativeBuildInputs = [ pkgs.python3 ];
+          } ''
+            cd ${self}
+            export PYTHONDONTWRITEBYTECODE=1
+            python -m extlaser matrix > "$out"
+          '';
+        });
+
       devShells = forAllSystems (
         system:
         let

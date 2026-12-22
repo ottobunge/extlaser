@@ -87,24 +87,33 @@ the meter placement and representative lead routing. The BOM lists wire lengths 
 
 ## How it is checked
 
-Inside `nix develop`, run `bash sweep.sh` to verify the three presets,
-the two other reference machines and the three boundary cases. The full
-sweep took about 58 minutes on the verification machine. A passing row has
+Inside `nix develop`, run `bash sweep.sh` or `task test:sweep` to verify
+11 machines with SolidCraft. The sweep includes low-Z frames with 80 W
+and 130 W tubes and the grown 1200 x 100 x 10 mm, 130 W frame. A passing row has
 zero interferences, sweep contacts and floating parts, all flexible ends
 seated, and `0` and `PASS` in the last columns. Use `bash sweep.sh --help`
-for the machine IDs and options.
+for the machine IDs and options. CI verifies the same 11 machines in
+separate jobs.
 
-`python -m extlaser matrix` constructs the parts and assembly data for 4,620
-combinations of X, Y, Z and tube power without the CAD kernel. It prints
-each failing spec and exits with an error if any fail.
+`task test:matrix` runs `python -m extlaser matrix`. It constructs the parts
+and assembly data for 4,620 combinations of X, Y, Z and tube power and checks
+the 3 mm exhaust-to-tube clearance without the CAD kernel. It prints each
+failing spec and exits with an error if any fail. The Nix layout matrix check
+runs the same command.
 
-`ruff check .` runs the same lint check as CI. `task test` runs 423
+`ruff check .` runs the same lint check as CI. `task test` runs 433
 tests without CAD, including the layout, sheet outlines, rotations, frame
 boxes and window fit across six machine sizes.
 
-`task test:all` runs all 444 tests, including 21 CAD tests. It builds the
+`task test:all` runs all 454 tests, including 21 CAD tests. It builds the
 three reference machines and checks the ten pictures of the 150 x 150 x 20
 mm machine. A verified build runs these checks with `solidcraft-cli`.
+
+The exhaust uses a 75 mm internal duct and a narrower plenum if the standard
+100 mm duct would leave less than 3 mm under the laser tube or the west cradle
+intrudes into the centred plenum. The tapered collar fits a 100 mm external
+duct in both cases. The smaller bore has about 44% less cross-sectional area,
+which increases flow resistance and can reduce extraction airflow.
 
 * Each part is one closed solid of the intended size.
 * The assembly's bill of materials equals the generator's own placements.

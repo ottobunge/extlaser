@@ -277,12 +277,16 @@ duct upward from the existing 102 mm rear cutout to clear the deck and
 rear rail. The duct to the blower and the blower itself sit outside the
 machine and are listed in the BOM.
 
-If the west cradle's upright extends into the centred plenum, the layout
-uses a 75 mm internal duct and a narrower plenum, offset toward the right
-to clear the upright by at least 4 mm sideways. The smaller duct seat is
-lower so the duct clears the underside of the tube. The guard clearance
-and rear cutout follow the exhaust centreline. A tapered collar still
-accepts a 100 mm external duct.
+The layout uses a 75 mm internal duct and a narrower plenum when the west
+cradle's upright extends into the centred plenum or the standard duct
+would leave less than 3 mm under the laser tube. It measures the separation
+of the glass tube's axis and the duct's sloping run in the YZ section and
+subtracts both radii. The smaller duct seat is 12.5 mm lower. When the
+cradle constrains the fit, the plenum shifts right to leave 4 mm beside its
+upright. The guard opening and rear cutout follow the exhaust centreline.
+A tapered collar accepts a 100 mm external duct with either internal
+size. The 74 mm bore has about 44% less flow area than the 99 mm bore,
+so it adds flow resistance and can reduce the blower's extraction rate.
 
 The Y motors and both Y home switches route through the deck to the
 controller bay. The X motor and X home switch feed into the Y carrier.
@@ -352,9 +356,18 @@ HV end. The laser PSU tries the right bay before the left. If any box
 fails to fit, the generator tries frame sizes in order of total added
 width and depth in 5 mm steps, trying more depth first on ties. Width
 growth moves both side walls out equally and depth growth moves the front
-wall forward. Candidate layouts for a grown frame reserve the area by
-the bed brackets and the front cable crossings when the laser PSU uses
+wall forward. Candidate layouts for a grown frame reserve space beside the
+bed brackets and the front cable crossings when the laser PSU uses
 the front strip. The first size that holds all three boxes sets the envelope.
+The layout then centres a front-mounted laser PSU when there is room between
+the other boxes. This leaves the fore-aft cable lanes open along both sides
+of the bed. The anode follows a lane between the bed hangers and the right
+Y drive before crossing to that PSU in front of the bed. If the PSU sits
+under the bed, the anode drops below the rear bed rail before approaching
+its terminal. The anode runs outboard of any mid-rail bracket that obstructs
+its path to a side-mounted PSU. The right Y switch drop moves inboard when
+that PSU would block its usual lane, and the carrier feed approaches a
+rotated controller from behind its other terminals.
 
 ## Tube current meter
 
@@ -435,9 +448,13 @@ on it, which is the point of generating the machine.
 
 ## How it is checked
 
-The 423 non-CAD tests check the layout, sheet outlines, rotations and
+The 433 non-CAD tests check the layout, sheet outlines, rotations and
 clearances on six machine sizes from 150 x 150 x 20 to 1000 x 1000 x 80.
-They also pin the frame-growth and narrow-exhaust rules.
+They also check the frame-growth and exhaust rules, the grown-frame cable
+lanes, and the tube supports. The matrix checks the exhaust-to-tube gap
+on all 4,620 grid layouts. The SolidCraft sweep verifies 11 machines,
+including the low-Z exhaust cases and a grown frame with a front-mounted
+laser PSU.
 
 The 21 CAD tests use `solidcraft-cli` to check the reference machines.
 

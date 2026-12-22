@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 from . import cad
 from .assembly import SUBS
 from .chain_verify import chain_travel, obstacles
-from .layout import HOME_ROOM_MM, LEVER_TRAVEL_MM
+from .layout import FLEXIBLE_CLEARANCE_MM, HOME_ROOM_MM, LEVER_TRAVEL_MM, PAIR_CLEARANCE_MM
 from .parts import kw12_switch
 
 if TYPE_CHECKING:
@@ -42,8 +42,6 @@ STEP = {"Y": 10.0, "X": 10.0, "Z": 5.0, "door": 5.0}
 # Two bodies this close, or nearer, are taken to be fastened together.  Nothing
 # that joins two modelled bodies is thicker than the washer under an idler.
 CONTACT_MM = 0.6
-FLEXIBLE_CLEARANCE_MM = 3.0
-PAIR_CLEARANCE_MM = 0.5
 OPTICAL_CLEARANCE_MM = 10.0
 END_PROBE_RADIUS_MM = 0.02
 BEAM_PROBE_DIAMETER_MM = 0.02  # The kernel rejects thinner cylinders on long beam segments.

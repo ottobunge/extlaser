@@ -9,12 +9,19 @@ jobs:
   test:
     name: Generator tests
     runs-on: ubuntu-latest
+    outputs:
+      sweep_machines: ${{ steps.sweep.outputs.machines }}
     steps:
       - uses: actions/checkout@v4
       - uses: DeterminateSystems/nix-installer-action@main
       - uses: DeterminateSystems/magic-nix-cache-action@main
       - run: nix develop --command ruff check .
-      - run: nix develop --command python -m pytest tests -q -m "not cad"
+      - run: nix develop --command task test
+      - run: nix develop --command task test:matrix
+      - id: sweep
+        run: |
+          machines=$(nix develop --command bash sweep.sh --list)
+          echo "machines=$machines" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build a machine with solidcraft-cli and verify it
@@ -28,3 +35,20 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@main
       # The AppImage needs FHS-style ELF loading: the dev shell runs the CLI through its own loader.
       - run: nix develop --command bash -c 'python -m pytest tests -q -m cad -p no:cacheprovider'
+
+  sweep:
+    name: Verify ${{ matrix.machine }}
+    needs: test
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(needs.test.outputs.sweep_machines) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@main
+        with:
+          extra-conf: |
+            extra-platforms = x86_64-linux
+      - uses: DeterminateSystems/magic-nix-cache-action@main
+      - run: nix develop --command task test:sweep -- --only "${{ matrix.machine }}"

@@ -15,6 +15,7 @@ PRESETS = ("default", "k40-size-40w", "bed-600x400-80w")
 BOUNDARIES = (
     Spec(150, 150, 20, 40), Spec(1500, 1500, 80, 50), Spec(100, 100, 10, 40),
     Spec(1500, 100, 80, 150), Spec(100, 1500, 20, 130),
+    Spec(400, 300, 10, 130), Spec(400, 300, 30, 80), Spec(1200, 100, 10, 130),
 )
 OUT = Path("build/sweep")
 
@@ -62,13 +63,18 @@ def main(argv: list[str] | None = None) -> int:
         machines[machine_id(spec)] = ["--x", str(spec.x_travel), "--y", str(spec.y_travel),
                                       "--z", str(spec.z_travel), "--power", str(spec.tube_power)]
     parser = argparse.ArgumentParser(
-        prog="bash sweep.sh", description="Build the eight reference and boundary machines with full verification.",
+        prog="bash sweep.sh", description=f"Build {len(machines)} reference and boundary machines with full verification.",
         epilog="Machines:\n" + "\n".join(f"  {name}" for name in machines),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--only", metavar="ID", choices=machines, help="build just one machine from the list")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--only", metavar="ID", choices=machines, help="build just one machine from the list")
+    selection.add_argument("--list", action="store_true", help="print the machine IDs as JSON for CI")
     parser.add_argument("--render", action="store_true", help="also render the pictures")
     args = parser.parse_args(argv)
+    if args.list:
+        print(json.dumps(list(machines)))
+        return 0
     OUT.mkdir(parents=True, exist_ok=True)
     print("| Machine | Interferences | Sweep contacts | Floating | Ends seated | Chain bound (mm) | X pose (mm) | X travel (mm) | "
           "Y pose (mm) | Y travel (mm) | Envelope (mm) | Build exit | Result |", flush=True)

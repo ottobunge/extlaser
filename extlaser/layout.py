@@ -10,8 +10,9 @@ verification all read the same numbers from a `Layout`.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass, replace
-from itertools import count, groupby
+from itertools import count, groupby, product
 
 # Sealed CO2 tube: (glass envelope length, diameter) typical of each power class.
 TUBE_DEFAULTS: dict[int, tuple[float, float]] = {
@@ -94,6 +95,11 @@ EXHAUST = {"od": 100.0, "wall": 0.5, "opening": 102.0, "radius": 100.0,
            "rear_height": 45.0, "seat_rise": 14.0, "collar_od": 101.5, "collar_bore": 98.0,
            "plenum_width": 104.0, "plenum_wall": 1.0, "plenum_plate": 2.0}
 CRADLE_UPRIGHT_HALF = 3
+CRADLE_BASE_HALF = 20
+MOTOR_TOWER_HALF = 32
+GUARD_HOLDER_WIDTH = 40
+FLEXIBLE_CLEARANCE_MM = 3.0
+PAIR_CLEARANCE_MM = 0.5
 MOTOR_CABLE_OD = 5.5
 SIGNAL_CABLE_OD = 3.5
 LASER_LEAD_OD = 10.0
@@ -257,6 +263,15 @@ class Spec:
         return asdict(self)
 
 
+def matrix_specs() -> Iterator[Spec]:
+    """The published travel and power grid, for the CLI and the layout tests."""
+    xs = (100, 150, 200, 300, 400, 500, 600, 800, 1000, 1200, 1500)
+    ys = (100, 150, 200, 300, 400, 600, 800, 1000, 1200, 1500)
+    zs = (10, 20, 30, 50, 60, 80)
+    for dimensions in product(xs, ys, zs, TUBE_DEFAULTS):
+        yield Spec(*dimensions)
+
+
 @dataclass(frozen=True)
 class Member:
     """An aluminium extrusion in the frame."""
@@ -404,13 +419,6 @@ class Layout:
         self.x_out = self.xL + 50.0  # tube output end (west)
         self.x_hv = self.x_out + T  # tube HV end (east)
         self.cradles = (self.x_out + 70.0, self.x_hv - 70.0)
-        cradle_edge = self.cradles[0] + CRADLE_UPRIGHT_HALF
-        # The standard plenum passes east of the west cradle's upright.
-        # In a narrow frame, fit a smaller duct and offset it into the clear span.
-        self.exhaust_reduction = 25.0 if cradle_edge > -EXHAUST["plenum_width"] / 2 else 0.0
-        self.exhaust_diameter = EXHAUST["od"] - self.exhaust_reduction
-        self.exhaust_plenum_width = EXHAUST["plenum_width"] - self.exhaust_reduction
-        self.exhaust_x = max(0., cradle_edge + self.exhaust_plenum_width / 2 + 4.) if self.exhaust_reduction else 0.
 
         # ---- the Y direction ------------------------------------------------
         self.y_g0 = 50.0  # gantry centreline at Y = 0
@@ -421,9 +429,26 @@ class Layout:
         self.y_clamp_mount_holes = ((-12.0, -5.0), (12.0, 5.0))
         self.y_tube = self.y_m + 30.0 + r  # tube axis: 9 mm clear of the motor bodies
         self.y_rear = Y / 2 + 155.0 + 2 * r  # inner face of the rear wall: 10 mm behind the tube
+        cradle_edge = self.cradles[0] + CRADLE_UPRIGHT_HALF
+        # Keep the standard hose where both the plenum and the slope fit.
+        tight_cradle = cradle_edge > -EXHAUST["plenum_width"] / 2
+        standard_leg = self._exhaust_path(0., 0.)[0]
+        tight_tube = self._exhaust_tube_gap(standard_leg, EXHAUST["od"]) < FLEXIBLE_CLEARANCE_MM
+        self.exhaust_reduction = 25.0 if tight_cradle or tight_tube else 0.0
+        self.exhaust_diameter = EXHAUST["od"] - self.exhaust_reduction
+        self.exhaust_plenum_width = EXHAUST["plenum_width"] - self.exhaust_reduction
+        self.exhaust_x = max(0., cradle_edge + self.exhaust_plenum_width / 2 + 4.) if self.exhaust_reduction else 0.
         depth = ceil_to(self.y_rear + (Y / 2 + 80.0), FRAME_STEP_MM)  # 80 mm in front of the bed
         self.Lx_in, self.Ly_in, self._electronics = self._fit_electronics(width, depth)
         self.electronics_growth = (self.Lx_in - width, self.Ly_in - depth)
+        self._adjust_service_clearance = (tight_tube and not tight_cradle) or any(self.electronics_growth)
+        if self._adjust_service_clearance:
+            dx = self.cradles[1] - self.x_motor[1]
+            clearance = MOTOR_TOWER_HALF + CRADLE_BASE_HALF + FLEXIBLE_CLEARANCE_MM
+            if abs(dx) < clearance:
+                # The two feet share a deck plane. Slide the east cradle along
+                # its rail until its base clears the motor tower.
+                self.cradles = (self.cradles[0], self.x_motor[1] + math.copysign(clearance, dx))
         self.Lx_o = self.Lx_in + 40.0
         self.y_front = self.y_rear - self.Ly_in  # inner face of the front wall
         self.Ly_o = self.Ly_in + 40.0
@@ -508,6 +533,16 @@ class Layout:
         for sx, side in ((-1, "left"), (1, "right")):
             self._member(f"top_{side}_y", "2020", self.Ly_in, (sx * px, yc, H - 10.0), "Y")
         self.top_y_x = fill(-Li / 2 + 200.0, Li / 2 - 200.0, 600.0)
+        if self._adjust_service_clearance:
+            # At the back of each lid brace the bracket projects down into
+            # the water-hose bend. Keep its full width clear of both hoses.
+            hose_xs = [p[0] for p in self.water_ports()]
+            clearance = (BRACKET["size"] + WATER["od"]) / 2 + FLEXIBLE_CLEARANCE_MM + 1.
+            for i, x in enumerate(self.top_y_x):
+                for hose_x in hose_xs:
+                    if abs(x - hose_x) < clearance:
+                        x = hose_x + math.copysign(clearance, x - hose_x)
+                self.top_y_x[i] = x
         for i, x in enumerate(self.top_y_x):
             self._member(f"top_y_{i + 1}", "2020", self.Ly_in, (x, yc, H - 10.0), "Y")
 
@@ -691,13 +726,29 @@ class Layout:
 
     def exhaust_path(self) -> tuple[PathSegment, ...]:
         """One shallow bend leaving the tray plenum and straightening for the rear collar."""
-        rear_z = self.z_deck + EXHAUST["rear_height"] + EXHAUST["seat_rise"] - self.exhaust_reduction / 2
-        x = self.exhaust_x
+        return self._exhaust_path(self.exhaust_x, self.exhaust_reduction)
+
+    def _exhaust_path(self, x: float, reduction: float) -> tuple[PathSegment, ...]:
+        rear_z = self.z_deck + EXHAUST["rear_height"] + EXHAUST["seat_rise"] - reduction / 2
         return rounded_path(
             ((x, self.Y / 2 + 131., rear_z + 17.), (x, self.Y / 2 + 191., rear_z),
              (x, self.y_rear + 9., rear_z)),
             EXHAUST["radius"],
         )
+
+    def _exhaust_tube_gap(self, leg: PathSegment, diameter: float) -> float:
+        dy, dz = leg.end[1] - leg.start[1], leg.start[2] - leg.end[2]
+        gap = ((self.y_tube - leg.start[1]) * dz + (self.z_beam - leg.start[2]) * dy) / leg.length
+        return gap - diameter / 2 - self.r
+
+    def exhaust_tube_gap(self) -> float:
+        """Signed cross-section clearance between the sloping duct and the tube.
+
+        Use the first straight run where the duct passes under the tube.
+        The section along the tube's axis also bounds clearance when the tube
+        ends short of the duct's centreline.
+        """
+        return self._exhaust_tube_gap(self.exhaust_path()[0], self.exhaust_diameter)
 
     def exhaust_plenum(self) -> tuple[tuple[Point, Point, float], ...]:
         """Tray intake profile stations, flattened above the deck under the gantry."""
@@ -756,11 +807,21 @@ class Layout:
         center_gap = (CHAIN["width"] + LASER_LEAD_OD) / 2 + 4.
         offset = terminal_x - chain_x
         return_x = chain_x + math.copysign(max(abs(offset), center_gap), offset)
+        right_limit_x = self.xR + 39.
+        if self._adjust_service_clearance:
+            px, py, turned = self._electronics["psu_laser"]
+            length, width, _ = self.psu_envelope()
+            half_x, half_y = (width / 2, length / 2) if turned else (length / 2, width / 2)
+            margin = SIGNAL_CABLE_OD / 2 + FLEXIBLE_CLEARANCE_MM + 1.
+            psu_left = px - half_x
+            if (psu_left >= self.xR + 30. and right_limit_x > psu_left - margin
+                    and ly[1] > py - half_y - margin and self.y_front + 40. < py + half_y + margin):
+                right_limit_x = psu_left - margin
         return {
             "wire_motor_l": (self.x_motor[0] + 28., self.y_m + 36.),
             "wire_motor_r": (self.x_motor[1], self.y_m + 36.),
             "wire_limit_y": (self.xL - 34.5, ly[0]),
-            "wire_limit_yr": (self.xR + 39., ly[1]),
+            "wire_limit_yr": (right_limit_x, ly[1]),
             "wire_chain_feed": (self.xL - 44., self.y_rear - 17.3),
             "wire_interlock": (self.Lx_in / 2 - 8., self.y_front + 80.),
             "wire_laser_return": (return_x, meter_y + 26.),
@@ -793,9 +854,10 @@ class Layout:
                 dx, dy = -dy + 3. * i, dx
             return x + dx, y + dy, self.z_base + self.panel_t + 17.
 
-        def bay_link(point, dest, front_y, deck_height):
+        def bay_link(point, dest, front_y, deck_height, *, lane_x=None):
             """Turn across the front of the bay on an individual height and row."""
-            x, _, z = point
+            x = point[0] if lane_x is None else lane_x
+            z = point[2]
             xc, yc, zc = dest
             h = self.z_base + self.panel_t + deck_height
             return ((x, front_y, z), (x, front_y, h), (xc, front_y, h), (xc, yc, h), (xc, yc, zc))
@@ -925,9 +987,25 @@ class Layout:
         # Cross above the hose, then drop between the tube and rear frame rails.
         lift = sz + 18.
         turn_y = sy + 10.
+        feed_row, feed_lane = front + 21., x
+        if self._adjust_service_clearance:
+            if self._electronics["controller_octopus"][2]:
+                # The pins on a rotated controller are staggered in Y. Enter
+                # the last port from the rear, beyond the other five wires.
+                feed_row = controller(5)[1] + min_jog
+            else:
+                left, right = controller(0)[0], controller(1)[0]
+                clearance = (motor + feed_od) / 2 + PAIR_CLEARANCE_MM + 0.1
+                if min(abs(x - left), abs(x - right)) < clearance:
+                    if x < left:
+                        feed_lane = left - clearance
+                    elif x > right:
+                        feed_lane = right + clearance
+                    else:
+                        feed_lane = (left + right) / 2
         wire("wire_chain_feed", "Y carrier feed to controller",
              (src, (sx, turn_y, sz), (sx, turn_y, lift), (x, y, lift), end,
-              *bay_link(end, controller(5), front + 21., 25.)),
+              *bay_link(end, controller(5), feed_row, 25., lane_x=feed_lane)),
              (attach, "controller"), diam=9., sizes=(motor, motor, signal, signal),
              witnesses=(port("feed")[1], controller(5)))
 
@@ -935,10 +1013,26 @@ class Layout:
         laser_bay_z = max(bay, psu_top + 15.)
         p1 = (psu_x + psu_width / 4, psu_y, psu_top)
         p2 = (psu_x - psu_width / 4, psu_y, psu_top)
+        under_bed = (abs(psu_x) + psu_width / 2 <= self.X / 2 - 15.
+                     and abs(psu_y) + psu_depth / 2 <= self.Y / 2 - 15.)
+        anode_bend = 6.
+        under_bed_height = self.z_bf - 20. - hv / 2 - FLEXIBLE_CLEARANCE_MM - 1.
+        terminal_z = laser_bay_z
+        terminal_approach = ()
+        if self._adjust_service_clearance and under_bed and under_bed_height < laser_bay_z:
+            laser_bay_z = under_bed_height
+            terminal_z = laser_bay_z
+            if terminal_z <= psu_top + anode_bend:
+                # Stay low past the rear bed rail, then rise enough for the
+                # last elbow to seat vertically on the taller power supply.
+                terminal_z = psu_top + anode_bend + 1.
+                clear_of_rail_y = self.Y / 2 + 17. - hv / 2 - FLEXIBLE_CLEARANCE_MM - anode_bend
+                before_psu_y = psu_y + psu_depth / 2 + hv / 2 + anode_bend
+                terminal_approach = ((p1[0], clear_of_rail_y, laser_bay_z),
+                                     (p1[0], before_psu_y, terminal_z))
         x, y, z = self.anode_drop_x(), self.y_tube + 22., self.z_beam
         # A PSU across the bay needs an aft crossover to clear the other deck drops.
         cross_y = self.y_rear + 4. if p1[0] < self.x_out - 10. < x else y
-        anode_bend = 6.
         short_jog = any(self.electronics_growth) and 0. < abs(p1[0] - x) <= 2 * anode_bend + 1.
         if bypass_psu and not short_jog and abs(p1[0] - right_drop_x) < (hv + motor) / 2 + 3.:
             # Keep the anode in its own lane past the right motor's vertical drop.
@@ -947,9 +1041,34 @@ class Layout:
         if short_jog:
             # A shallow diagonal changes lanes without two tightly spaced elbows.
             lane_y += math.copysign(min(30., abs(p1[1] - cross_y) / 2.), p1[1] - cross_y)
+        if front_psu:
+            # Crossing to the terminal at the back would put the long run
+            # through the hanging bed frame. Use the clear lane between the
+            # bed hangers and the right Y drive, and cross in front of the bed.
+            lane_x = self.X / 2 + 17. + 28. + hv / 2 + FLEXIBLE_CLEARANCE_MM + 3.
+            cross_y = y
+            lane_y = y - 25. if abs(lane_x - x) <= 2 * anode_bend + 1. else y
+            anode_approach = ((x, cross_y, laser_bay_z), (lane_x, lane_y, laser_bay_z),
+                              (lane_x, p1[1], laser_bay_z))
+        else:
+            anode_approach = ((x, cross_y, laser_bay_z), (p1[0], lane_y, laser_bay_z))
+            if self._adjust_service_clearance and psu_x - psu_width / 2 >= self.xR + 30.:
+                # The long run to a side PSU passes the rear mid-rail brackets.
+                # Shift it outboard of their feet and turn back at the terminal.
+                margin = hv / 2 + FLEXIBLE_CLEARANCE_MM + 1.
+                lane_x = p1[0]
+                feet = sorted(b.footprint() for b in self.brackets if b.corner[2] == self.z_mid and b.v[2] == -1.)
+                for bx0, by0, bx1, by1 in feet:
+                    if bx0 - margin < lane_x < bx1 + margin and p1[1] - margin < by1 and by0 < cross_y + margin:
+                        lane_x = bx1 + margin
+                if lane_x != p1[0]:
+                    rear_y = cross_y - 25. if abs(lane_x - x) <= 2 * anode_bend + 1. else cross_y
+                    front_y = p1[1] + 25. if lane_x - p1[0] <= 2 * anode_bend + 1. else p1[1]
+                    anode_approach = ((x, cross_y, laser_bay_z), (lane_x, rear_y, laser_bay_z),
+                                      (lane_x, front_y, laser_bay_z))
         wire("wire_laser_anode", "Laser PSU to tube anode",
              ((self.x_hv, self.y_tube, z), (x, self.y_tube, z), (x, y, z), (x, y, laser_bay_z),
-              (x, cross_y, laser_bay_z), (p1[0], lane_y, laser_bay_z), (p1[0], p1[1], laser_bay_z), p1),
+              *anode_approach, *terminal_approach, (p1[0], p1[1], terminal_z), p1),
              ("laser_tube", "psu_laser"), diam=hv, bend=anode_bend)
 
         mx, my, mz = self.meter()["origin"]
@@ -1182,9 +1301,14 @@ class Layout:
         return [main] + ([east] if east[1] - east[0] >= 60.0 else [])
 
     def guard_holders(self) -> list[tuple[int, float]]:
-        """(segment, x) of every holder the guard stands in: one every 300 mm at most, 20 from each end."""
+        """(segment, x) of the holders, including a single foot for a short east screen."""
         out = []
         for i, (x0, x1) in enumerate(self.guard_segments()):
+            if i and self._adjust_service_clearance and x1 - x0 < 2 * GUARD_HOLDER_WIDTH:
+                # A short east screen can sit on one holder. Two end holders
+                # on this span would overlap at deck level.
+                out.append((i, (x0 + x1) / 2))
+                continue
             n = max(2, math.ceil((x1 - x0 - 40.0) / 300.0) + 1)
             for k in range(n):
                 x = x0 + 20.0 + (x1 - x0 - 40.0) * k / (n - 1)
@@ -1245,6 +1369,11 @@ class Layout:
             ("psu_laser", (lp, wp, hp), ("right", "left", "under", "front"), True),  # near the tube's HV end
         ]
         placed: list[tuple[float, float, float, float]] = []  # x0, x1, y0, y1
+
+        def fits(box):
+            return all(box[2] > p[3] + 10 or p[2] > box[3] + 10
+                       or box[0] > p[1] + 10 or p[0] > box[1] + 10 for p in placed)
+
         out: dict[str, tuple[float, float, bool]] = {}
         for name, (a, b, h), order, rear in items:
             for key in order:
@@ -1261,13 +1390,20 @@ class Layout:
                     corners = ((x0, y1 - wb), (x1 - wa, y1 - wb), (x0, y0), (x1 - wa, y0)) if rear else ((x0, y0), (x0, y1 - wb), (x1 - wa, y1 - wb), (x1 - wa, y0))
                     for cx, cy in corners:
                         box = (cx, cx + wa, cy, cy + wb)
-                        if all(box[2] > p[3] + 10 or p[2] > box[3] + 10 or box[0] > p[1] + 10 or p[0] > box[1] + 10 for p in placed):
+                        if fits(box):
                             found = (box, turned)
                             break
                     if found:
                         break
                 if found:
                     box, turned = found
+                    if grown and key == "front" and name == "psu_laser":
+                        # Clear the fore-aft lanes along both sides of the bed
+                        # within the first envelope that fits the three boxes.
+                        half_x = (box[1] - box[0]) / 2
+                        centered = (-half_x, half_x, box[2], box[3])
+                        if fits(centered):
+                            box = centered
                     placed.append(box)
                     out[name] = ((box[0] + box[1]) / 2, (box[2] + box[3]) / 2, turned)
                     break
