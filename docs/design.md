@@ -280,7 +280,12 @@ anode hole shifts to the right of the exhaust when the tube end lies over
 the duct. The two current meter connections use the holes below the meter. Cable
 stocks include the lengths inside the chains. Match the connectors,
 grommets, strain relief and service loops to the actual hardware during
-assembly. The CAD wire diameters describe routing envelopes.
+assembly. The two 30 mm side-panel grommets are spare pass-throughs.
+The CAD wire diameters describe routing envelopes. Small differences in
+height at the Z motor and in lateral position at the meter return use
+sloping runs to preserve the 5 mm wire bend radius. When the laser PSU
+sits across the bay from the anode, the anode lead crosses behind the other
+deck drops. The carrier feed rises above the PSU where their paths meet.
 
 The belts, hoses, drag chains, exhaust duct and wires have their own
 checks. At the modelled pose the report checks both end seats to 0.6 mm,

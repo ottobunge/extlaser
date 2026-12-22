@@ -92,3 +92,19 @@ def test_flexible_clearance_decision(clearance, gap, probe, complete, ok):
     ends = [{"occurrence": "bulkhead", "gap_mm": gap, "probe_on_end": probe}]
     result = _flexible_result(nearest, ends, complete)
     assert result["ok"] is ok
+
+
+@pytest.mark.parametrize(("x", "y", "z", "power"), [
+    (400, 300, 60, 50),
+    (100, 100, 60, 40),
+    (1500, 1500, 60, 150),
+    (300, 100, 50, 40),
+])
+def test_machine_constructs_service_routes_with_short_offsets(x, y, z, power, tmp_path):
+    from extlaser.build import Machine
+    from extlaser.layout import Spec
+
+    machine = Machine(Spec(x, y, z, power), tmp_path)
+    for name in ("wire_motor_z", "wire_meter_return"):
+        assert machine.parts[name].flexible
+        assert machine.assembly.flexible_routes()[name].ends

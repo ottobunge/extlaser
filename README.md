@@ -25,6 +25,10 @@ task build -- --x 600 --y 400 --z 80 --power 80
 | `tube_power` | the sealed CO2 tube's class: its length and diameter, and its PSU's size | 40, 50, 60, 80, 100, 130, 150 W |
 | `panel_t` | the plywood thickness (walls, deck, base, door) | 3 .. 12 mm |
 
+In the spec matrix, the smallest Y travel that fits the electronics is
+100 mm for each tube power (40, 50, 60, 80, 100, 130 and 150 W), depending
+on X. At 300 mm of Y travel every tested X size fits at all seven powers.
+
 Three machines are in [`machines/`](machines): the default 400 x 300 x 50 mm with a 50 W tube, a 300 x 200 x 30 mm with a 40 W tube, and a 600 x 400 x 80 mm with an 80 W tube.
 
 ## What a build leaves

@@ -749,8 +749,10 @@ class Layout:
         routes = []
         bay, front = self.z_base + self.panel_t + 70., self.y_front + 30.
         motor, signal, hv = MOTOR_CABLE_OD, SIGNAL_CABLE_OD, LASER_LEAD_OD
+        wire_bend = 5.
+        min_jog = 2 * wire_bend + 1.  # Two bend tangents with a straight between them.
 
-        def wire(name, description, points, ends, *, diam=signal, group=None, witnesses=None, sizes=None, bend=5.0):
+        def wire(name, description, points, ends, *, diam=signal, group=None, witnesses=None, sizes=None, bend=wire_bend):
             path = rounded_path(tuple(points), bend)
             routes.append(TubeRoute(name, description, path, diam, None, "#663951" if diam == hv else "#41464e",
                                     ends, group, sizes or (diam,), witnesses))
@@ -815,8 +817,10 @@ class Layout:
         _, hy, hz = dst
         zy, zz = self.y_beam0 - 46., self.z_beam + 4.
         reach = 63.
+        # A shallow height change fits in the long Y leg without a short vertical jog.
+        z_rise = ((reach, zy, hz),) if abs(hz - zz) >= min_jog else ()
         wire("wire_motor_z", "Z stepper cable",
-             ((NEMA_BODY_HALF, zy, zz), (reach, zy, zz), (reach, zy, hz),
+             ((NEMA_BODY_HALF, zy, zz), (reach, zy, zz), *z_rise,
               (reach, hy, hz), dst), ("z_motor", attach), diam=motor, group="head",
              witnesses=((NEMA_BODY_HALF, zy, zz), port("motor_z")[1]))
 
@@ -864,9 +868,17 @@ class Layout:
              (attach, target), diam=7., group="gantry", sizes=(motor, signal),
              witnesses=(port("bridge_x")[1], port("bridge_y")[1]))
 
-        attach, src, _ = ports["feed"]
+        px, py, turned = self.electronics()["psu_laser"]
+        lp, wp, hp = self.psu_envelope()
+        psu_width = wp if turned else lp
+        psu_top = self.z_base + self.panel_t + hp
+
+        attach, src, feed_od = ports["feed"]
         x, y = crossings["wire_chain_feed"]
-        end = (x, y, bay - 10.)
+        feed_height = bay - 10.
+        if abs(x - px) <= (psu_width + feed_od) / 2 + 3.:
+            feed_height = max(feed_height, psu_top + feed_od / 2 + 3.5)
+        end = (x, y, feed_height)
         sx, sy, sz = src
         # Cross above the hose, then drop between the tube and rear frame rails.
         lift = sz + 18.
@@ -878,15 +890,14 @@ class Layout:
              witnesses=(port("feed")[1], controller(5)))
 
         # The deck lead holes follow the tube ends, with the anode drop clear of the exhaust.
-        px, py, turned = self.electronics()["psu_laser"]
-        lp, wp, hp = self.psu_envelope()
-        psu_top = self.z_base + self.panel_t + hp
         laser_bay_z = max(bay, psu_top + 15.)
-        p1, p2 = (px + (wp if turned else lp) / 4, py, psu_top), (px - (wp if turned else lp) / 4, py, psu_top)
+        p1, p2 = (px + psu_width / 4, py, psu_top), (px - psu_width / 4, py, psu_top)
         x, y, z = self.anode_drop_x(), self.y_tube + 22., self.z_beam
-        elbow, dest = (x, y, laser_bay_z), (p1[0], y, laser_bay_z)
+        # A PSU across the bay needs an aft crossover to clear the other deck drops.
+        cross_y = self.y_rear + 4. if p1[0] < self.x_out - 10. < x else y
         wire("wire_laser_anode", "Laser PSU to tube anode",
-             ((self.x_hv, self.y_tube, z), (x, self.y_tube, z), (x, y, z), elbow, dest, (p1[0], p1[1], laser_bay_z), p1),
+             ((self.x_hv, self.y_tube, z), (x, self.y_tube, z), (x, y, z), (x, y, laser_bay_z),
+              (x, cross_y, laser_bay_z), (p1[0], cross_y, laser_bay_z), (p1[0], p1[1], laser_bay_z), p1),
              ("laser_tube", "psu_laser"), diam=hv, bend=6.)
 
         mx, my, mz = self.meter()["origin"]
@@ -904,9 +915,12 @@ class Layout:
              ("laser_tube", "tube_current_meter"), diam=hv, bend=6.)
         v, w = crossings["wire_meter_return"]
         meter_bay_z = max(bay - 7., psu_top + 7.)
+        meter_row = front - 22.
+        # When both terminals use the same lane, a diagonal takes up the small offset.
+        meter_turn = ((v, meter_row, meter_bay_z), (p2[0], meter_row, meter_bay_z)) if abs(p2[0] - v) >= min_jog else ()
         wire("wire_meter_return", "Current meter to laser PSU return",
-             (meter_out, (v, w, mz), (v, w, meter_bay_z), (v, front - 22., meter_bay_z),
-              (p2[0], front - 22., meter_bay_z), (p2[0], p2[1], meter_bay_z), p2),
+             (meter_out, (v, w, mz), (v, w, meter_bay_z), *meter_turn,
+              (p2[0], p2[1], meter_bay_z), p2),
              ("tube_current_meter", "psu_laser"), diam=signal)
         return routes
 
