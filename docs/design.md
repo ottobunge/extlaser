@@ -139,8 +139,9 @@ concave corner:
 Below the deck is the electronics bay (104 mm clear); above it the cutting
 chamber. The flat plywood walls screw to the frame's outer faces. Most of
 the front is a door that drops forward and down on two lift-off hinges.
-A 110 mm fixed front strip at the left carries the meter. The left hinge
-sits 38 mm in from the door's new left edge. The lid is 3 mm polycarbonate.
+A 110 mm fixed front strip at the left carries the meter. Both hinge
+centres sit 105 mm in from their respective ends of the moving door, with
+the pins wholly inboard of the posts. The lid is 3 mm polycarbonate.
 
 The door carries a window over the bed: an opening across the band between the
 mid ring and the top ring, between the meter strip and the right post. A 3 mm acrylic pane lies

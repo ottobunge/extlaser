@@ -129,7 +129,7 @@ All eight are of the default machine, straight from `task build`.  A build write
 | | |
 | --- | --- |
 | ![Shut, from the front corner](docs/renders/iso.png) | ![From the front](docs/renders/front.png) |
-| Shut, from the front corner. | From the front, the tube current meter sits on the fixed strip to the left of the door window. |
+| Shut, from the front corner. | The meter sits on the fixed strip. The hinge centres are equally inset from the two ends of the moving door. |
 | ![Lid off, from above](docs/renders/top_open.png) | ![Cut at beam height, from above](docs/renders/beam_path.png) |
 | Lid off, from above: the tube along the rear wall, the two turning mirrors, the gantry, the head and the bed. | Cut at beam height, from above: tube, mirrors, gantry and head. |
 | ![Cut across the top of the bay](docs/renders/bay.png) | ![Front wall and door cut away](docs/renders/cutaway_front.png) |

@@ -54,6 +54,7 @@ LEVER_TRAVEL_MM = 6.0  # estimated from the operating travel of comparable lever
 STOP_CAM = {"depth": 7.5, "x_depth": 5.75, "width": 10.0, "free_gap": 0.005, "adjust": 3.0}
 ROLLER_INSET = LEVER_TRAVEL_MM - KW12["roller_d"] / 2
 RAIL_BLOCK_LENGTH = 45.4
+HINGE_END_INSET_MM = 105.0
 AZ15 = {
     "width": 52.0, "length": 75.0, "height": 30.0, "slot_from_top": 8.0,
     "mount_x": 20.0, "mount_y": 26.0, "hole_d": 5.5,
@@ -444,8 +445,8 @@ class Layout:
         return [0.0, *(sy * (self.Y / 2 - 40.0) for sy in (-1.0, 1.0))] if self.Y >= 200.0 else [0.0]
 
     def hinge_x(self) -> list[float]:
-        """The two door hinges, inboard of the posts."""
-        return [self.door_x0 + 38.0, self.Lx_in / 2 - 60.0]
+        """Symmetric hinge centres measured from the ends of the moving door."""
+        return [self.door_x0 + HINGE_END_INSET_MM, self.door_x0 + self.door_w - HINGE_END_INSET_MM]
 
     @property
     def standing_height(self) -> float:

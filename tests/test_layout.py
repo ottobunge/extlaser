@@ -4,7 +4,7 @@ from itertools import pairwise
 
 import pytest
 
-from extlaser.layout import BRACKET, BRACKET_WEB_REACH, HOME_ROOM_MM, LIMITS, RAIL_BLOCK_LENGTH, Layout, Spec, ceil_to, fill
+from extlaser.layout import BRACKET, BRACKET_WEB_REACH, HINGE_END_INSET_MM, HOME_ROOM_MM, LIMITS, RAIL_BLOCK_LENGTH, Layout, Spec, ceil_to, fill
 from extlaser.parts import merge_rects
 
 
@@ -208,8 +208,10 @@ def test_door_hinge_axis_is_in_front_of_and_below_the_door(layout):
     """The door's inner bottom corner clears the hinge knuckles by 3 mm and sweeps forward of the rail."""
     assert layout.door_z0 - 14.0 == pytest.approx(3.0)
     assert layout.y_front - 31.0 < layout.y_front - 26.0  # the axis, 5 mm in front of the door's outer face
-    assert len(layout.hinge_x()) == 2
-    assert abs(layout.hinge_x()[0]) < layout.Lx_in / 2 - 20.0
+    left, right = layout.hinge_x()
+    assert left - layout.door_x0 == pytest.approx(HINGE_END_INSET_MM)
+    assert layout.Lx_o / 2 - right == pytest.approx(HINGE_END_INSET_MM)
+    assert max(abs(left), abs(right)) + 32.5 < layout.Lx_in / 2
 
 
 def test_door_window_spans_between_the_fascia_and_the_right_post(layout):
