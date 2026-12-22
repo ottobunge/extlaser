@@ -40,7 +40,7 @@ CONTACT_MM = 0.6
 BELT_EXCLUSION = "Flexible belt represented by rigid home-pose geometry"
 ROOM_SEARCH_MM = 60.0
 HOME_STRIKERS = {
-    "X": [("clamp_w", "limit_x")], "Y": [("joint_plate_l", "limit_y")],
+    "X": [("clamp_w", "limit_x")], "Y": [("joint_plate_l", "limit_y"), ("joint_plate_r", "limit_yr")],
     "Z": [("carriage", "limit_z")],
 }
 

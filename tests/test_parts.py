@@ -111,6 +111,7 @@ def _circles(part: Part) -> list[tuple[float, float, float]]:
 @pytest.mark.parametrize("axis,group,striker_group,striker,travel,press", [
     ("x", "gantry", "head", "clamp_w", 0, 1),
     ("y", "frame", "gantry", "joint_plate_l", 1, 2),
+    ("yr", "frame", "gantry", "joint_plate_r", 1, 2),
     ("z", "head", "lens", "carriage", 2, 0),
 ])
 def test_home_switch_reaches_its_striker_without_a_body_collision(machine, axis, group, striker_group, striker, travel, press):
@@ -131,7 +132,7 @@ def test_home_switch_reaches_its_striker_without_a_body_collision(machine, axis,
                    for origin, row in zip(switch.translate, zip(*axes, strict=True), strict=True))
     radius = roller["diameter"] / 2
     assert ROLLER_INSET + radius == LEVER_TRAVEL_MM
-    limits = assembly.joints()[{"y": 0, "x": 1, "z": 2}[axis]]["limits"][0]
+    limits = assembly.joints()[{"y": 0, "x": 1, "z": 2}[axis[0]]]["limits"][0]
     home_end, other_end = limits if axis != "z" else limits[::-1]
     occ = groups[striker_group][striker]
     lo, hi = _world(occ, parts[occ.part])
@@ -164,11 +165,14 @@ def test_home_switch_reaches_its_striker_without_a_body_collision(machine, axis,
         assert mount["mount"][0][1:] == (L.y_g0, L.z_gt)
         assert bhi[1] < L.y_g0 + min(L.run_y) - L.belt_t / 2
         assert _world(switch, parts[switch.part])[1][2] < L.z_belt_x - L.belt_width / 2
-    elif axis == "y":
+    elif axis in ("y", "yr"):
         deck = groups["frame"]["deck"].translate
         for x, y, _ in mount["mount"]:
             assert any(hole == pytest.approx((x - deck[0], y - deck[1], mount["mount_d"])) for hole in _circles(parts["deck_panel"]))
-        assert bhi[0] < L.x_motor[0] - L.pulley_flange_d / 2
+        if axis == "y":
+            assert bhi[0] < L.x_motor[0] - L.pulley_flange_d / 2
+        else:
+            assert blo[0] > L.x_motor[1] + L.pulley_flange_d / 2
     else:
         assert all(z + 4 == pytest.approx(L.z_deck + L.shelf) for _, _, z in mount["mount"])
 

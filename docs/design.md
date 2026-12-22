@@ -179,8 +179,12 @@ Place the front of the frame near the bench edge if opening the door to
 | Axis | KW12-3 mounting point | Striker at home |
 | --- | --- | --- |
 | X | West end of the beam, on a bracket screwed into the top slot. The bracket puts the switch forward of the beam and to the side of the belt runs. | The west belt clamp rolls onto the lever at `x_left`. |
-| Y | Through-bolted to the deck forward of the left joint plate and outboard of the left Y rail. | The front lower edge of the left joint plate meets the roller at `y_front`. |
+| Y, left | Through-bolted to the deck forward of the left joint plate and outboard of the left Y rail. | The front lower edge of the left joint plate meets the roller at `y_front`. |
+| Y, right | Through-bolted to the deck forward of the right joint plate and outboard of the right Y rail. | The front lower edge of the right joint plate meets the roller at `y_front`. |
 | Z | Screwed to the underside of the head shelf at the right side of the Z stage. The roller points down and in toward the carriage. | The top right edge of the lens carriage reaches the roller at `z_top`. |
+
+Each Y motor homes against its own switch, so the gantry squares itself at every homing.
+That requires two separate Y endstop inputs.
 
 The striker meets the free roller at the nominal home position. A 45° lead-in
 depresses the roller through 6 mm, then a straight section holds that lift.
@@ -320,8 +324,8 @@ With `solidcraft-cli`:
 * the checked bodies form one connected group;
 * the STLs of the printed parts enclose the same volume as their solids.
 
-The default build has 83 distinct parts in 193 placements. Its rigid-body
-verification covers 190 bodies, 14 poses and four sweeps.
+The default build has 84 distinct parts in 195 placements. Its rigid-body
+verification covers 192 bodies, 14 poses and four sweeps.
 
 A build prints the verdict and exits with status 1 if any check fails;
 `reports/verification.json` holds the detail.

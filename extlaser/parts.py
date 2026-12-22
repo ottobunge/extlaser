@@ -479,7 +479,10 @@ def xy_joint_plate(L: Layout) -> Part:
     d, w = L.endstop("y")["cam_depth"], STOP_CAM["width"]
     s.box("home_ramp", (-w / 2, -2 * d, -2 * d), (w, 4 * d, 2 * d))
     s.move("home_ramp", (1, 0, 0), -45, translate=(L.endstop("y")["cam_at"], front + d / 2, d / 2))
-    s.add("solid.combine", target="plate", tools=["home_ramp"], operation="cut")
+    # The same plate is turned end-for-end on the right rail.
+    s.box("right_home_ramp", (-w / 2, -2 * d, -2 * d), (w, 4 * d, 2 * d))
+    s.move("right_home_ramp", (1, 0, 0), 45, translate=(-L.endstop("yr")["cam_at"], -front - d / 2, d / 2))
+    s.add("solid.combine", target="plate", tools=["home_ramp", "right_home_ramp"], operation="cut")
     for x in (-b["pitch"] / 2, b["pitch"] / 2):  # the carriage's bolts, in from above
         for y in (-b["bolt_across"] / 2, b["bolt_across"] / 2):
             s.cut_cyl("plate", (x, y, -1), 8.0, 3.4)
@@ -818,7 +821,7 @@ def kw12_switch(piece: str = "switch") -> Part:
 def endstop_bracket(L: Layout, axis: str) -> Part:
     """Printed switch bracket, in world directions relative to the switch's origin."""
     m = L.endstop(axis)
-    title = f"{axis.upper()} home switch bracket"
+    title = {"y": "Left Y home switch bracket", "yr": "Right Y home switch bracket"}.get(axis, f"{axis.upper()} home switch bracket")
     s = Script(title)
     bodies = []
     for i, (lo, size) in enumerate(m["boxes"]):
@@ -832,11 +835,12 @@ def endstop_bracket(L: Layout, axis: str) -> Part:
         s.cut_cyl(body, (x - ox, y - oy, z - oz - 1), 8, m["mount_d"])
     rot = m["rot"]
     ux, _, uz = ROT[rot] if isinstance(rot, str) else rot
-    normal = "Z" if axis == "x" else "X" if axis == "y" else "Y"
+    normal = "Z" if axis == "x" else "Y" if axis == "z" else "X"
     i = "XYZ".index(normal)
     for x in KW12["holes"]:
         hole = [x * ux[j] + KW12["hole_z"] * uz[j] for j in range(3)]
-        hole[i] = -KW12["size"][1] / 2 - 5 if axis == "x" else KW12["size"][1] / 2 - 1
+        half = KW12["size"][1] / 2
+        hole[i] = -half - 5 if axis == "x" else -half - 6 if axis == "yr" else half - 1
         if axis == "x":
             s.cut_cyl(body, tuple(hole), 6, 1.7, axis=normal)
         else:
@@ -845,7 +849,7 @@ def endstop_bracket(L: Layout, axis: str) -> Part:
             s.cut_cyl(body, tuple(hole), 7, KW12["hole_d"], axis=normal)
             s.cut_cyl(body, far, 7, KW12["hole_d"], axis=normal)
             radius = KW12["hole_d"] / 2
-            if axis == "y":
+            if axis in ("y", "yr"):
                 s.cut_box(body, (hole[0], hole[1], hole[2] - radius), (7, travel, 2 * radius))
             else:
                 s.cut_box(body, (hole[0] - radius, hole[1], far[2]), (2 * radius, 7, travel))
@@ -1213,8 +1217,10 @@ def panels(L: Layout) -> list[Part]:
     out.append(panel("base_panel", "Base panel", "PNL-BASE", "Base panel: floor of the electronics bay", bw, bh,
                      holes=foot_holes, notches=base_notches, t=t, material=f"{t:g} mm plywood"))
 
-    y_stop = L.endstop("y")
-    holes = [(x + ox, y - oy, y_stop["mount_d"]) for x, y, _ in y_stop["mount"]]
+    holes = []
+    for axis in ("y", "yr"):
+        stop = L.endstop(axis)
+        holes.extend((x + ox, y - oy, stop["mount_d"]) for x, y, _ in stop["mount"])
     for x in L.x_motor:
         for dx, dy in L.tower_foot_holes:
             holes.append((x + dx + ox, L.y_m + dy - oy, 5.5))
@@ -1349,7 +1355,7 @@ def all_parts(L: Layout) -> dict[str, Part]:
         mgn12_rail(L.Lr_y), mgn12_rail(L.Lr_x), mgn12h_block(),
         laser_tube(L), co2_mirror(), lens_tube(), air_nozzle(), t8_screw(L), t8_nut(), rod_8(L), coupler(), dowel_pin(),
         controller(), psu_laser(L), psu_24v(), honeycomb(L),
-        kw12_switch(), *(endstop_bracket(L, axis) for axis in "xyz"),
+        kw12_switch(), *(endstop_bracket(L, axis) for axis in ("x", "y", "yr", "z")),
         az15_body(), az15_key(), *interlock_brackets(L), *feet_parts(L),
         tube_current_meter(), _hex_nut("meter_nut", "HWR-AMM-M3", "M3 meter mounting nut",
                                       METER["nut_flats"], METER["nut_t"], METER["stud_d"]),

@@ -209,7 +209,7 @@ class Assembly:
         for i, xh in enumerate(L.hinge_x()):
             A("door", "door_hinge_leaf", f"hinge_leaf_{i + 1}", (xh, yf - 31, 8))
 
-        for axis, group in (("x", "gantry"), ("y", None), ("z", "head")):
+        for axis, group in (("x", "gantry"), ("y", None), ("yr", None), ("z", "head")):
             stop = L.endstop(axis)
             bracket = f"limit_bracket_{axis}"
             A(group, bracket, bracket, stop["origin"])
@@ -264,10 +264,10 @@ class Assembly:
             (f"HWR-M4-{win['screw_length']:g}-WIN", f"M4 x {win['screw_length']:g} button head screw and M4 nut", str(len(win["screws"])), "door window: through the door, the pane and its strips"),
             ("HWR-M4-12-MNT", "M4 x 12 socket head screw and M4 nut", "8", "mirror mounts M1, M2 (2 each) and M3 (4)"),
             ("HWR-M2-10-LIMIT", "M2 x 10 pan head screw", "2", "X switch to its printed bracket"),
-            ("HWR-M2-16-LIMIT", "M2 x 16 pan head screw, washer and nut", "4", "Y and Z switches to their slotted brackets"),
+            ("HWR-M2-16-LIMIT", "M2 x 16 pan head screw, washer and nut", "6", "Y and Z switches to their slotted brackets"),
             ("HWR-M3-10-LIMIT", "M3 x 10 socket head screw", "1", "X home switch bracket into the beam's top slot"),
             ("HWR-M3-8-LIMIT", "M3 x 8 pan head screw", "2", "Z home switch bracket to the shelf"),
-            (f"HWR-M4-{ceil_to(L.panel_t + 10, 5):g}-LIMIT", f"M4 x {ceil_to(L.panel_t + 10, 5):g} screw, nut and washer", "2", "Y home switch bracket through the deck"),
+            (f"HWR-M4-{ceil_to(L.panel_t + 10, 5):g}-LIMIT", f"M4 x {ceil_to(L.panel_t + 10, 5):g} screw, nut and washer", "4", "Y home switch brackets through the deck"),
             ("HWR-M5-45-AZ15", "M5 x 45 screw, nut and washer", "2", f"through the {AZ15['height']:g} mm interlock body into the frame bracket"),
             ("HWR-M4-AZ15-KEY", "Tamper-resistant M4 through-screw, washer and locknut", "2", "actuator and its wedge to the door"),
             ("HWR-M3-AMM-TRIM", "M3 through-screw, washer and nut", "4", "aluminium meter trim plate to the front fascia"),

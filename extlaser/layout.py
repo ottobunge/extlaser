@@ -484,15 +484,17 @@ class Layout:
                      ((2, -w / 2 - 1, -base_t - w / 2), (17, w + 2, base_t))]
             return {"origin": (x, y, z), "rot": ((1, 0, 0), (0, 0, -1), (0, 1, 0)),
                     "boxes": boxes, "mount": [(slot_x, slot_y, self.z_gt)], "mount_d": 3.4, "cam_depth": depth}
-        if axis == "y":
-            x = self.xL - 27.0
+        if axis in ("y", "yr"):
+            right = axis == "yr"
+            rail = self.xR if right else self.xL
+            x = rail + (27.0 if right else -27.0)
             y = self.y_g0 - self.Y / 2 + self.xy_plate_front - reach
             z = self.z_yblock + inset - rz
             boxes = [((-16, 2, self.z_deck - z), (32, 18, 5)),
-                     ((w / 2, 2, self.z_deck - z), (5, 18, z - self.z_deck + 7))]
+                     (((-w / 2 - 5) if right else w / 2, 2, self.z_deck - z), (5, 18, z - self.z_deck + 7))]
             return {"origin": (x, y, z), "rot": "Y", "boxes": boxes,
                     "mount": [(x + dx, y + 10, self.z_deck) for dx in (-12.5, 12.5)], "mount_d": 4.5,
-                    "cam_at": x - self.xL, "cam_depth": depth}
+                    "cam_at": x - rail, "cam_depth": depth}
         x = self.carriage_half - inset + rz
         y = self.y_beam0 + 9.0
         z = self.z_lens0 + self.Z + self.carriage_top + reach
