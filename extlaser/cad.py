@@ -10,7 +10,7 @@ The command line contract used here (solidcraft-cli 0.58.0):
   eval D.design.json --quiet --json-out E.json
       measures every body: bounding box, volume, mass.
   snapshot D.design.json --out P.png --width W --height H [--view NAME | --camera JSON]
-      [--section AX=N[,flip]] [--no-grid] [--no-axes]
+      [--section AX=N[,flip]] [--body NAME:opacity=0.3,color=#rrggbb] [--no-grid] [--no-axes]
       renders one picture.  Its camera is an orbit camera, {target, yaw, pitch, distance, fov},
       in millimetres and radians: the eye sits at
           target + distance * (-sin(yaw) cos(pitch), -cos(yaw) cos(pitch), sin(pitch))
@@ -340,7 +340,7 @@ def camera(boxes: list[Box], *, yaw: float, pitch: float, width: int, height: in
     return {"target": [round(c, 3) for c in at], "yaw": yaw, "pitch": pitch, "distance": round(distance, 3), "fov": fov}
 
 
-def snapshot(design: Path | str, out: Path | str, *, width: int = 1600, height: int = 1100, view: str | None = "iso", camera: dict | None = None, section: str | None = None) -> dict:
+def snapshot(design: Path | str, out: Path | str, *, width: int = 1600, height: int = 1100, view: str | None = "iso", camera: dict | None = None, section: str | None = None, body_appearances: Sequence[str] = ()) -> dict:
     """Render one picture of a design and measure what it shows; a picture with nothing in it, or with its
     subject running off an edge, is an error, not a picture."""
     out = Path(out).resolve()
@@ -350,6 +350,8 @@ def snapshot(design: Path | str, out: Path | str, *, width: int = 1600, height: 
         args += ["--camera", json.dumps(camera)]
     elif view:
         args += ["--view", view]
+    for appearance in body_appearances:
+        args += ["--body", appearance]
     proc = _invoke(args + ["--no-grid", "--no-axes"] + (["--section", section] if section else []))
     try:
         extent = picture_extent(out) if proc.returncode == 0 else None

@@ -21,6 +21,7 @@ RIGHT = (-math.pi / 2, 0.0)  # from the right of the machine: the door is at the
 NEAR_CORNER = (-math.pi / 4, math.radians(30.0))  # from the front right, a little over the lid
 LOW_CORNER = (-math.pi / 4, math.radians(18.0))  # from the front right, near level: what stands under the deck shows
 FOV = math.radians(24.0)  # of the corner pictures, which are drawn in perspective; the flat ones are measured from
+WINDOW_APPEARANCE = "door_window:opacity=0.3,color=#c4c7ca"
 
 
 def render(m: Machine, width: int = 1600, height: int = 1100) -> list[dict]:
@@ -33,9 +34,11 @@ def render(m: Machine, width: int = 1600, height: int = 1100) -> list[dict]:
     design = m.design(m.id)
     shots: list[dict] = []
 
-    def shot(name: str, source, note: str, boxes: list[cad.Box], angle: tuple[float, float], *, section: str | None = None, perspective: bool = False) -> None:
+    def shot(name: str, source, note: str, boxes: list[cad.Box], angle: tuple[float, float], *, section: str | None = None, perspective: bool = False, window: bool = True) -> None:
         cam = cad.camera(cad.kept(boxes, section) if section else boxes, yaw=angle[0], pitch=angle[1], width=width, height=height, fov=FOV if perspective else 0.0)
-        info = cad.snapshot(source, out / f"{name}.png", width=width, height=height, camera=cam, section=section)
+        # Snapshot's body override uses appearance.assign's colour and opacity for this image only.
+        appearances = (WINDOW_APPEARANCE,) if window else ()
+        info = cad.snapshot(source, out / f"{name}.png", width=width, height=height, camera=cam, section=section, body_appearances=appearances)
         rounded = {k: (round(v, 6) if isinstance(v, float) else v) for k, v in cam.items()}
         shots.append({"name": name, "file": f"renders/{name}.png", "note": note, **({"section": section} if section else {}), "camera": rounded, "frame": info["frame"]})
 
@@ -66,5 +69,5 @@ def render(m: Machine, width: int = 1600, height: int = 1100) -> list[dict]:
     shot("bay", design, "cut across the top of the bay, from above: the electronics under the deck", whole, ABOVE, section=f"z={L.z_mid:.1f}")
     for name, pn, _desc in SUBS[:2]:
         source = m.design(f"sub_{name}")
-        shot(f"sub_{name}", source, f"{pn}: as it travels", cad.design_boxes(source), NEAR_CORNER, perspective=True)
+        shot(f"sub_{name}", source, f"{pn}: as it travels", cad.design_boxes(source), NEAR_CORNER, perspective=True, window=False)
     return shots

@@ -379,8 +379,6 @@ on it, which is the point of generating the machine.
   8 mm channel; it stands in for the real T and is narrower than a T-nut.
 * **Service routes** show the in-machine hoses, duct and wires at rest. The blower, external duct, chiller and air pump are listed to buy.
 * **The honeycomb** is a solid block; the controller and PSUs are boxes.
-* **The window pane** is drawn as an opaque tinted sheet: the pictures do not
-  show the chamber through it.
 * **Mass** is estimated from each part's volume and a library density:
   plywood and the honeycomb as oak (0.75 g/cm3), the acrylic pane as
   polycarbonate (1.20), electronics as ABS.

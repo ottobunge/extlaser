@@ -7,7 +7,9 @@
   lib,
   appimageTools,
   fetchurl,
+  makeWrapper,
   runCommand,
+  vulkan-loader,
 }:
 
 let
@@ -22,6 +24,7 @@ in
 
 runCommand "solidcraft-cli-${version}"
   {
+    nativeBuildInputs = [ makeWrapper ];
     meta = {
       description = "Headless command line tool of SolidCraft";
       homepage = "https://github.com/tangency-labs/solidcraft";
@@ -35,5 +38,7 @@ runCommand "solidcraft-cli-${version}"
   }
   ''
     mkdir -p "$out/bin"
-    ln -s "${extracted}/usr/bin/solidcraft-cli" "$out/bin/solidcraft-cli"
+    # The OpenGL backend can return an empty snapshot for a translucent body.
+    makeWrapper "${extracted}/usr/bin/solidcraft-cli" "$out/bin/solidcraft-cli" \
+      --suffix LD_LIBRARY_PATH : "${lib.makeLibraryPath [ vulkan-loader ]}"
   ''

@@ -8,6 +8,8 @@ You give it three travels and a tube class. The generator derives the machine di
 
 *Lid off and door down on the 400 x 300 x 50 mm machine with a 50 W tube. The grey intake behind the bed leads under the tube to the rear exhaust collar. More views at the end of this page.*
 
+Picture generation uses a Vulkan driver with the loader supplied by the Nix wrapper, and `python -m extlaser build --no-render` runs geometry evaluation, clearance checks, and STEP and DXF exports without a graphics driver.
+
 ```
 nix develop
 task build            # build/lc400x300x50-50w/
@@ -133,18 +135,20 @@ To change a bought-in part (a carriage, a tube, a pulley), change its entry in `
 
 ## More views
 
-All eight are of the default machine, straight from `task build`.  A build writes ten pictures: these eight, the gantry group on its own, and the one at the top of this page.
+All eight are of the default machine, straight from `python -m extlaser build`. A build writes ten pictures: these eight, the gantry group on its own, and the one at the top of this page.
+
+Pictures use Vulkan because SolidCraft 0.58.0's OpenGL renderer returns a black image for a translucent body, so a build that falls back to OpenGL reports `the picture is one flat colour: nothing was drawn`.
 
 | | |
 | --- | --- |
 | ![Shut, from the front corner](docs/renders/iso.png) | ![From the front](docs/renders/front.png) |
-| Shut, from the front corner. The round opening on the right is a cable grommet cutout. | The meter sits on the fixed strip. The pair of holes above the right end of the window takes the interlock key fasteners. |
+| The bed is visible through the shut door. The round opening in the right wall is a 30 mm spare cable grommet cutout. The left wall has a matching cutout. | The gantry, head, drag chain, tubes and back wall show through the pane, with the bed below the window's lower sightline at this camera height. The meter sits on the fixed strip. The pair of holes above the right end of the window takes the interlock key fasteners. |
 | ![Lid off, from above](docs/renders/top_open.png) | ![Cut at beam height, from above](docs/renders/beam_path.png) |
-| The lid is off and its centre support rail still spans the chamber. The dark U-shaped runs are the drag chains. The grey exhaust duct passes beneath the tube, and the orange line carries air. | The section at beam height cuts across the tube, X chain return and several cable risers. |
+| The grey bar across the chamber from front to back is the lid's centre support rail (`top_y_1`), visible with the lid lifted off. The bed is seen directly from above. The dark U-shaped runs are the drag chains. The grey exhaust duct passes beneath the tube, and the orange line carries air. The round holes beside the bed take deck cable grommets. | The section at beam height cuts across the tube, X chain return and several cable risers, with the bed visible directly through the section. The round openings beside the bed are deck cable grommet cutouts. |
 | ![Cut across the top of the bay](docs/renders/bay.png) | ![Front wall and door cut away](docs/renders/cutaway_front.png) |
-| The section shows the controller, power supplies and staggered cable runs. The cut plane clips the cable risers at the deck rails. | The front section exposes the chamber and bay. It cuts through the X chain and the cables at the front of the bay. |
+| The section shows the controller, power supplies and staggered cable runs. The cut plane clips the rear cable risers, including the two Y stepper leads and the purple tube leads. Lower runs pass under the hatched deck rails and cross them in projection. The rectangular frame in the middle supports the bed above the cut. | The front section exposes the chamber and bay. It cuts through the X chain and the cables at the front of the bay. The round hole in the right wall is the spare cable pass-through. |
 | ![Cut through the head, from the right](docs/renders/cutaway_side.png) | ![The head group on its own](docs/renders/sub_head.png) |
-| The side section shows the hollow intake and duct under the tube, along with the brass fittings for the external hoses. | The head group on its own: its printed carrier with the rail block and the two belt clamps, the Z motor, lead screw and guide rod, and the turning mirror on its 45 degree mount. The cables enter the X chain at the blue bracket. The orange air line connects to the nozzle on the lens carriage in the assembly. |
+| The tapered exhaust plenum starts at the shallow rectangular intake behind the bed and connects to the round duct under the tube. The left Y stepper lead lines up with the plenum in this view and passes through the deck farther from the camera. The brass fittings connect the external hoses. The round opening below the cable runs is the left wall's spare cable pass-through. | The head group on its own: its printed carrier with the rail block and the two belt clamps, the Z motor, lead screw and guide rod, and the turning mirror on its 45 degree mount. The cables enter the X chain at the blue bracket. The orange air line connects to the nozzle on the lens carriage in the assembly. |
 
 ## License
 
