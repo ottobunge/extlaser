@@ -313,11 +313,32 @@ travels along the right wall below the other right-hand cables, then
 crosses ahead of the PSU. The anode lead can change lanes ahead of the
 bed frame to keep the two runs apart.
 
+The right Y home-switch lead keeps its deck penetration and takes a
+higher bay run when the laser PSU reaches it. If a turned case extends
+into the crossover row, the lead clears the inboard face before it drops
+to the controller lane. The anode passes under the rear bed crossmember
+when the PSU sits under the bed, then rises to its terminal. At a right-side
+PSU, its 6 mm bends take it around the downward leaves of the mid-frame
+brackets. The rear lid braces and their brackets shift sideways where a
+water hose reaches them. The tube and bulkhead seats stay in place. The
+east tube cradle can shift along the tube to keep its upright clear of
+the exhaust inlet.
+
 The belts, hoses, drag chains, exhaust duct and wires have their own
 checks. At the modelled pose the report checks both end seats to 0.6 mm,
 at least 3 mm clearance from unrelated rigid parts, and at least 0.5 mm
 between every flexible pair. Wire routes also clear the beam and mirrors
 by at least 10 mm.
+
+The seating check measures a 0.02 mm radius sphere at each end against
+both the route and its attachment. An unmeasured pair gets one retry at
+the same centre with radius 0.05 mm. The sphere reaches at most 0.03 mm
+farther. The seat gap adds the radius used to the measured sphere-to-seat
+distance. The 0.6 mm seat gate stays in effect. The end's
+`witness_retries_mm` records the radius used for each retried pair.
+If the retry also lacks a measurement, only that route is incomplete.
+`unmeasured_witness_pairs` lists the affected ends and the kernel reasons.
+Successful first measurements use the existing report fields.
 
 The `chain_travel` check redraws the links' envelope at intervals of at
 most 0.5 mm through the full rigid travel and overtravel. It uses SolidCraft's
@@ -448,13 +469,20 @@ on it, which is the point of generating the machine.
 
 ## How it is checked
 
-The 433 non-CAD tests check the layout, sheet outlines, rotations and
+The non-CAD tests check the layout, sheet outlines, rotations and
 clearances on six machine sizes from 150 x 150 x 20 to 1000 x 1000 x 80.
 They also check the frame-growth and exhaust rules, the grown-frame cable
 lanes, and the tube supports. The matrix checks the exhaust-to-tube gap
-on all 4,620 grid layouts. The SolidCraft sweep verifies 11 machines,
-including the low-Z exhaust cases and a grown frame with a front-mounted
-laser PSU.
+on all 4,620 grid layouts. On the same grid, the flexible clearance guard
+samples the centrelines of the hoses, exhaust and wires at intervals of
+at most 1 mm. Its signed result is the Euclidean point-to-box distance
+minus the route radius. The guard uses the two leaves of each corner
+bracket, the foot and upright of each cradle, and the circular tube
+clearance for the exhaust. An allowance in `tests/test_flexible_matrix.py`
+names the specific route and rigid occurrence, the permitted distance
+band and the machine with a measured clearance. A different pair or a
+distance outside that band fails the guard. SolidCraft checks the actual
+solids, end seats, belts and drag chains on the 16 sweep machines.
 
 The 21 CAD tests use `solidcraft-cli` to check the reference machines.
 
@@ -482,5 +510,5 @@ and 4.250 mm for the Y chain.
 The default modelled mass is 46.5 kg. The moving groups weigh 2.552 kg
 (gantry), 0.879 kg (head), 0.116 kg (lens) and 2.214 kg (door).
 
-A build prints the verdict and exits with status 1 if any check fails;
-`reports/verification.json` holds the detail.
+A build names the failed or incomplete checks and exits with status 1
+when verification fails. `reports/verification.json` holds the detail.

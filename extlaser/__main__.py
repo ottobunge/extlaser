@@ -96,7 +96,11 @@ def build(args: argparse.Namespace) -> int:
     data = summary["summary"]
     result = data["verification"]
     if result:
-        print(f"verification: {'ok' if result['ok'] else 'FAILED'}: {result['poses']} poses checked, {result['sweeps']} sweeps; interferencing poses {result['interferencing_poses']}, sweeps with contacts {result['sweeps_with_contacts']}")
+        if result["ok"]:
+            print(f"verification: ok: {result['poses']} poses checked, {result['sweeps']} sweeps; "
+                  f"interferencing poses {result['interferencing_poses']}, sweeps with contacts {result['sweeps_with_contacts']}")
+        else:
+            print("verification: FAILED: " + "; ".join(summary["verification_failures"]))
         print(f"modelled mass {data['mass_kg']['modelled_total']} kg")
     reports = machine.dir / "reports"
     print(f"wrote {machine.dir}: {reports / 'bom.md'}, {reports / 'cut-list.md'}, step/{machine.id}.step, dxf/, stl/, renders/")

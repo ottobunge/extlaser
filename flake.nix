@@ -34,6 +34,13 @@
             export PYTHONDONTWRITEBYTECODE=1
             python -m extlaser matrix > "$out"
           '';
+          flexible-clearance-matrix = pkgs.runCommand "extlaser-flexible-clearance-matrix" {
+            nativeBuildInputs = [ (pythonFor pkgs) ];
+          } ''
+            cd ${self}
+            export PYTHONDONTWRITEBYTECODE=1
+            python -m pytest tests/test_flexible_matrix.py -q -p no:cacheprovider > "$out"
+          '';
         });
 
       devShells = forAllSystems (

@@ -5,6 +5,8 @@ import argparse
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from time import time_ns
 
@@ -16,6 +18,8 @@ BOUNDARIES = (
     Spec(150, 150, 20, 40), Spec(1500, 1500, 80, 50), Spec(100, 100, 10, 40),
     Spec(1500, 100, 80, 150), Spec(100, 1500, 20, 130),
     Spec(400, 300, 10, 130), Spec(400, 300, 30, 80), Spec(1200, 100, 10, 130),
+    Spec(100, 100, 30, 130), Spec(100, 100, 80, 130), Spec(800, 100, 50, 130),
+    Spec(1500, 1500, 80, 130), Spec(300, 1500, 80, 130),
 )
 OUT = Path("build/sweep")
 
@@ -53,6 +57,23 @@ def _checked_row(reports: Path, started: int) -> tuple[list[str], bool]:
     return row, passed
 
 
+def _build_row(name: str, *, machines: dict[str, list[str]], render: bool) -> tuple[list[str], bool]:
+    log_path = OUT / f"{name}.log"
+    command = [sys.executable, "-m", "extlaser", "build", "--out", str(OUT), *machines[name]]
+    if not render:
+        command.append("--no-render")
+    started = time_ns()
+    with log_path.open("w") as log:
+        status = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=False).returncode
+    try:
+        row, verified = _checked_row(OUT / name / "reports", started)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"{name}: {error}. See {log_path}", file=sys.stderr)
+        row, verified = ["—"] * 10, False
+    ok = status == 0 and verified
+    return [name, *row, str(status), "PASS" if ok else "FAIL"], ok
+
+
 def main(argv: list[str] | None = None) -> int:
     machines = {}
     for preset in PRESETS:
@@ -71,7 +92,10 @@ def main(argv: list[str] | None = None) -> int:
     selection.add_argument("--only", metavar="ID", choices=machines, help="build just one machine from the list")
     selection.add_argument("--list", action="store_true", help="print the machine IDs as JSON for CI")
     parser.add_argument("--render", action="store_true", help="also render the pictures")
+    parser.add_argument("--jobs", type=int, default=1, help="number of machines to build concurrently")
     args = parser.parse_args(argv)
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     if args.list:
         print(json.dumps(list(machines)))
         return 0
@@ -80,22 +104,11 @@ def main(argv: list[str] | None = None) -> int:
           "Y pose (mm) | Y travel (mm) | Envelope (mm) | Build exit | Result |", flush=True)
     print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---|", flush=True)
     passed = True
-    for name in (args.only,) if args.only else machines:
-        log_path = OUT / f"{name}.log"
-        command = [sys.executable, "-m", "extlaser", "build", "--out", str(OUT), *machines[name]]
-        if not args.render:
-            command.append("--no-render")
-        started = time_ns()
-        with log_path.open("w") as log:
-            status = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=False).returncode
-        try:
-            row, verified = _checked_row(OUT / name / "reports", started)
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            print(f"{name}: {error}. See {log_path}", file=sys.stderr)
-            row, verified = ["—"] * 10, False
-        ok = status == 0 and verified
-        print("| " + " | ".join([name, *row, str(status), "PASS" if ok else "FAIL"]) + " |", flush=True)
-        passed &= ok
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        build = partial(_build_row, machines=machines, render=args.render)
+        for row, ok in pool.map(build, (args.only,) if args.only else machines):
+            print("| " + " | ".join(row) + " |", flush=True)
+            passed &= ok
     return int(not passed)
 
 

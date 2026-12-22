@@ -438,17 +438,22 @@ class Layout:
         self.exhaust_diameter = EXHAUST["od"] - self.exhaust_reduction
         self.exhaust_plenum_width = EXHAUST["plenum_width"] - self.exhaust_reduction
         self.exhaust_x = max(0., cradle_edge + self.exhaust_plenum_width / 2 + 4.) if self.exhaust_reduction else 0.
+        duct_margin = self.exhaust_diameter / 2 + CRADLE_UPRIGHT_HALF + FLEXIBLE_CLEARANCE_MM + 1.
+        if abs(self.cradles[1] - self.exhaust_x) < duct_margin:
+            # The east cradle can straddle the duct when a short tube fits a
+            # wide frame. Move the upright off the duct's sloping inlet.
+            side = math.copysign(duct_margin, self.cradles[1] - self.exhaust_x)
+            self.cradles = (self.cradles[0], self.exhaust_x + side)
         depth = ceil_to(self.y_rear + (Y / 2 + 80.0), FRAME_STEP_MM)  # 80 mm in front of the bed
         self.Lx_in, self.Ly_in, self._electronics = self._fit_electronics(width, depth)
         self.electronics_growth = (self.Lx_in - width, self.Ly_in - depth)
         self._adjust_service_clearance = (tight_tube and not tight_cradle) or any(self.electronics_growth)
-        if self._adjust_service_clearance:
-            dx = self.cradles[1] - self.x_motor[1]
-            clearance = MOTOR_TOWER_HALF + CRADLE_BASE_HALF + FLEXIBLE_CLEARANCE_MM
-            if abs(dx) < clearance:
-                # The two feet share a deck plane. Slide the east cradle along
-                # its rail until its base clears the motor tower.
-                self.cradles = (self.cradles[0], self.x_motor[1] + math.copysign(clearance, dx))
+        dx = self.cradles[1] - self.x_motor[1]
+        clearance = MOTOR_TOWER_HALF + CRADLE_BASE_HALF + FLEXIBLE_CLEARANCE_MM
+        if abs(dx) < clearance:
+            # The two feet share a deck plane. Slide the east cradle along
+            # the tube until its foot clears the tower and the cable drop.
+            self.cradles = (self.cradles[0], self.x_motor[1] + math.copysign(clearance, dx))
         self.Lx_o = self.Lx_in + 40.0
         self.y_front = self.y_rear - self.Ly_in  # inner face of the front wall
         self.Ly_o = self.Ly_in + 40.0
@@ -533,7 +538,10 @@ class Layout:
         for sx, side in ((-1, "left"), (1, "right")):
             self._member(f"top_{side}_y", "2020", self.Ly_in, (sx * px, yc, H - 10.0), "Y")
         self.top_y_x = fill(-Li / 2 + 200.0, Li / 2 - 200.0, 600.0)
-        if self._adjust_service_clearance:
+        hose_height = self.water_ports()[0][2] + 1.5 + WATER["radius"]
+        bracket_bottom = H - 20. - BRACKET["size"]
+        if (self._adjust_service_clearance
+                or hose_height + WATER["od"] / 2 + FLEXIBLE_CLEARANCE_MM >= bracket_bottom):
             # At the back of each lid brace the bracket projects down into
             # the water-hose bend. Keep its full width clear of both hoses.
             hose_xs = [p[0] for p in self.water_ports()]
@@ -903,10 +911,30 @@ class Layout:
                 approach = ((elbow, py, low), (elbow, y, low))
             end = (x, y, bay if i else bay - 7.)
             dest = controller(i + 2)
+            row = front + 4. + 6. * i
+            bend = 4.
+            lane_height = 47. + 5. * i
+            cross = ()
+            if i:
+                # The deck penetration can be directly above the PSU even
+                # on an ungrown frame. Carry the lead over the case and
+                # drop to the controller lane as it turns across the bay.
+                margin = signal / 2 + FLEXIBLE_CLEARANCE_MM
+                if (abs(x - psu_x) < psu_width / 2 + margin
+                        and row < psu_y + psu_depth / 2 + margin
+                        and y > psu_y - psu_depth / 2 - margin
+                        and bay < psu_top + margin):
+                    end = (x, y, psu_top + margin + bend + 1.)
+                    if row > psu_y - psu_depth / 2 - margin:
+                        # A turned case can cover the crossover row. Clear
+                        # its inboard face before descending to cross the bed.
+                        clear_x = min(x - 2 * bend - 1., psu_x - psu_width / 2 - margin - bend - 1.)
+                        cross = (end, (x, row, end[2]))
+                        end = (clear_x, row, end[2])
             wire(name, f"{axis.upper()} home-switch cable",
-                 ((px, py, pz), (px, py, low), *approach, (x, y, low),
-                  end, *bay_link(end, dest, front + 4. + 6. * i, 47. + 5. * i)),
-                 (f"limit_{axis}", "controller"), witnesses=((ox, py, pz), dest), bend=4.)
+                 ((px, py, pz), (px, py, low), *approach, (x, y, low), *cross,
+                  end, *bay_link(end, dest, row, lane_height)),
+                 (f"limit_{axis}", "controller"), witnesses=((ox, py, pz), dest), bend=bend)
 
         # Fixed interlock, outside the gantry envelope on the right side.
         ix, iy, iz = self.interlock()["body"]
@@ -1019,7 +1047,7 @@ class Layout:
         under_bed_height = self.z_bf - 20. - hv / 2 - FLEXIBLE_CLEARANCE_MM - 1.
         terminal_z = laser_bay_z
         terminal_approach = ()
-        if self._adjust_service_clearance and under_bed and under_bed_height < laser_bay_z:
+        if under_bed and under_bed_height < laser_bay_z:
             laser_bay_z = under_bed_height
             terminal_z = laser_bay_z
             if terminal_z <= psu_top + anode_bend:
@@ -1052,7 +1080,9 @@ class Layout:
                               (lane_x, p1[1], laser_bay_z))
         else:
             anode_approach = ((x, cross_y, laser_bay_z), (p1[0], lane_y, laser_bay_z))
-            if self._adjust_service_clearance and psu_x - psu_width / 2 >= self.xR + 30.:
+            bracket_bottom = self.z_mid - BRACKET["size"]
+            if (psu_x - psu_width / 2 >= self.xR + 30.
+                    and (self._adjust_service_clearance or laser_bay_z + hv / 2 + FLEXIBLE_CLEARANCE_MM > bracket_bottom)):
                 # The long run to a side PSU passes the rear mid-rail brackets.
                 # Shift it outboard of their feet and turn back at the terminal.
                 margin = hv / 2 + FLEXIBLE_CLEARANCE_MM + 1.

@@ -6,7 +6,7 @@ tasks:
     deps: [test]
 
   test:
-    desc: "The generator's own tests: layout, sheets, placements, rotations (no CAD needed)."
+    desc: "The generator's tests, including the 4,620-layout flexible clearance guard (no CAD needed)."
     cmds:
       - python -m pytest tests -q -m "not cad"
 
@@ -21,7 +21,7 @@ tasks:
       - python -m extlaser matrix
 
   test:sweep:
-    desc: "Build and verify the 11 sweep machines with solidcraft-cli."
+    desc: "Build and verify the 16 sweep machines with solidcraft-cli."
     cmds:
       - bash sweep.sh {{.CLI_ARGS}}
 

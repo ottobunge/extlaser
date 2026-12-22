@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 from itertools import combinations
+from math import isfinite
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -44,6 +45,7 @@ STEP = {"Y": 10.0, "X": 10.0, "Z": 5.0, "door": 5.0}
 CONTACT_MM = 0.6
 OPTICAL_CLEARANCE_MM = 10.0
 END_PROBE_RADIUS_MM = 0.02
+END_PROBE_RETRY_RADIUS_MM = 0.05
 BEAM_PROBE_DIAMETER_MM = 0.02  # The kernel rejects thinner cylinders on long beam segments.
 CAD_TOLERANCE_MM = 1e-6
 ROOM_SEARCH_MM = 60.0
@@ -166,6 +168,39 @@ def _flexible_result(nearest: dict | None, ends: list[dict], complete: bool) -> 
     return {"ok": ok, "complete": complete, "nearest": nearest, "ends": ends}
 
 
+def _witness_measurements(result: dict, pairs: list[tuple[str, str]]) -> tuple[dict, dict]:
+    unchecked = {frozenset((row["a"], row["b"])): row["reason"] for row in result["unchecked"]}
+    omitted = result["truncated"] or result["unchecked_count"] > len(result["unchecked"])
+    distances, failed = {}, {}
+    for probe, target in pairs:
+        pair = (probe, target)
+        reason = unchecked.get(frozenset(pair)) or unchecked.get(frozenset((probe, None)))
+        reason = reason or unchecked.get(frozenset((target, None)))
+        distance = next((row["distance_mm"] for row in result["nearest"].get(probe, ())
+                         if row["body"] == target), None)
+        if reason or omitted or distance is None or not isfinite(distance):
+            failed[pair] = reason or ("incomplete CAD clearance result" if omitted else "missing clearance measurement")
+        else:
+            distances[pair] = distance
+    return distances, failed
+
+
+def _retry_witnesses(script: Path, design: Path, centers: dict, pairs: list[tuple[str, str]]) -> tuple[dict, dict]:
+    commands = [{"command": "solid.sphere", "params": {
+        "body_name": probe, "center": centers[probe], "radius": END_PROBE_RETRY_RADIUS_MM,
+    }} for probe in dict.fromkeys(probe for probe, _ in pairs)]
+    commands.append({"command": "inspect.clearance", "params": {"pairs": pairs, "nearest": 2}})
+    path = script.with_name("flexible_clearance_retry.json")
+    path.write_text(json.dumps({"title": "Retry unmeasured flexible ends", "commands": commands}))
+    try:
+        results = cad.run_script(path, label="flexible clearance witness retry", inp=design)["results"]
+    except cad.CadError as error:
+        return {}, {pair: str(error) for pair in pairs}
+    if len(results) != len(commands):
+        return {}, dict.fromkeys(pairs, "missing CAD retry results")
+    return _witness_measurements(results[-1], pairs)
+
+
 def flexible_clearance(machine: Machine, design: Path | None = None) -> dict:
     """Measure each flexible route against rigid parts in the complete home-pose design.
 
@@ -182,14 +217,15 @@ def flexible_clearance(machine: Machine, design: Path | None = None) -> dict:
         body = by_occurrence[name]
         against = [by_occurrence[o] for o in sorted(rigids - route.attached)]
         commands.append({"command": "inspect.clearance", "params": {"bodies": [body], "against": against, "nearest": 1}})
-    pairs = []
+    pairs, centers = [], {}
     for name, route in routes.items():
         for i, (attachment, point) in enumerate(route.ends):
             probe = f"witness_{name}_{i}"
+            centers[probe] = point
             commands.append({"command": "solid.sphere", "params": {
                 "body_name": probe, "center": point, "radius": END_PROBE_RADIUS_MM,
             }})
-            pairs.extend(([probe, by_occurrence[attachment]], [probe, by_occurrence[name]]))
+            pairs.extend(((probe, by_occurrence[attachment]), (probe, by_occurrence[name])))
     commands.append({"command": "inspect.clearance", "params": {"pairs": pairs, "nearest": 2}})
     witness_result = len(commands) - 1
     wires = [route.name for route in machine.layout.wire_routes()]
@@ -204,35 +240,70 @@ def flexible_clearance(machine: Machine, design: Path | None = None) -> dict:
     }})
     script = machine.folder("scripts") / "flexible_clearance.json"
     script.write_text(json.dumps({"title": "Flexible clearance at home", "commands": commands}))
-    results = cad.run_script(script, label="flexible clearance", inp=design or machine.design(machine.id))["results"]
+    design = design or machine.design(machine.id)
+    results = cad.run_script(script, label="flexible clearance", inp=design)["results"]
     if len(results) != len(commands):
         raise RuntimeError("flexible clearance: missing CAD results")
-    witnesses = results[witness_result]
+    distances, missing = _witness_measurements(results[witness_result], pairs)
+    unmeasured = {}
+    if missing:
+        retried, unmeasured = _retry_witnesses(script, design, centers, list(missing))
+        distances.update(retried)
     measured = {}
+    witness_failures = []
     for (name, route), result in zip(routes.items(), results[:len(routes)], strict=True):
         nearest = next(iter(result["nearest"].get(by_occurrence[name], [])), None)
         closest = {"occurrence": bodies[nearest["body"]], "distance_mm": nearest["distance_mm"]} if nearest else None
-        complete = not any(r["unchecked_count"] or r["truncated"] for r in (result, witnesses))
+        complete = not (result["unchecked_count"] or result["truncated"]) and nearest is not None
         ends = []
         for i, (attachment, _) in enumerate(route.ends):
-            neighbors = {n["body"]: n["distance_mm"] for n in witnesses["nearest"].get(f"witness_{name}_{i}", [])}
-            gap = neighbors.get(by_occurrence[attachment])
-            ends.append({"occurrence": attachment, "gap_mm": None if gap is None else gap + END_PROBE_RADIUS_MM,
-                         "probe_on_end": neighbors.get(by_occurrence[name], float("inf")) <= CAD_TOLERANCE_MM})
+            probe = f"witness_{name}_{i}"
+            seat_pair = (probe, by_occurrence[attachment])
+            route_pair = (probe, by_occurrence[name])
+            gap = distances.get(seat_pair)
+            radius = END_PROBE_RETRY_RADIUS_MM if seat_pair in missing else END_PROBE_RADIUS_MM
+            end = {"occurrence": attachment, "gap_mm": None if gap is None else gap + radius,
+                   "probe_on_end": distances.get(route_pair, float("inf")) <= CAD_TOLERANCE_MM}
+            retries = {}
+            for kind, other, pair in (("seat", attachment, seat_pair), ("route", name, route_pair)):
+                if pair in missing:
+                    retries[kind] = END_PROBE_RETRY_RADIUS_MM
+                if pair in unmeasured:
+                    complete = False
+                    witness_failures.append({"route": name, "end": i, "witness": probe, "against": other,
+                                             "reason": unmeasured[pair], "initial_reason": missing[pair]})
+            if retries:
+                end["witness_retries_mm"] = retries
+            ends.append(end)
         measured[name] = _flexible_result(closest, ends, complete)
+        if result.get("unchecked"):
+            measured[name]["unmeasured_rigid_pairs"] = result["unchecked"]
     optics = results[-1]
-    optical_complete = not (optics["unchecked_count"] or optics["truncated"])
+    optical_bodies = {by_occurrence[name] for name in wires}
+    optical_unchecked = optics.get("unchecked", [])
+    optical_partial = optics["truncated"] or optics["unchecked_count"] > len(optical_unchecked)
     for name in wires:
         entry = measured[name]
-        nearest = next(iter(optics["nearest"].get(by_occurrence[name], [])), None)
+        body = by_occurrence[name]
+        unchecked = [row for row in optical_unchecked if body in (row["a"], row["b"])
+                     or not optical_bodies.intersection((row["a"], row["b"]))]
+        optical_complete = not (optical_partial or unchecked)
+        nearest = next(iter(optics["nearest"].get(body, [])), None)
         entry["optical"] = None if nearest is None else {
             "occurrence": mirrors.get(nearest["body"], nearest["body"]),
             "distance_mm": round(nearest["distance_mm"], 6),
         }
+        if not optical_complete or nearest is None:
+            entry["optical_incomplete"] = True
+        if unchecked:
+            entry["unmeasured_optical_pairs"] = unchecked
         entry["ok"] &= optical_complete and nearest is not None and nearest["distance_mm"] >= OPTICAL_CLEARANCE_MM - CAD_TOLERANCE_MM
-    return {"ok": all(entry["ok"] for entry in measured.values()),
-            "required_mm": FLEXIBLE_CLEARANCE_MM, "seat_within_mm": CONTACT_MM,
-            "optical_required_mm": OPTICAL_CLEARANCE_MM, "occurrences": measured}
+    report = {"ok": all(entry["ok"] for entry in measured.values()),
+              "required_mm": FLEXIBLE_CLEARANCE_MM, "seat_within_mm": CONTACT_MM,
+              "optical_required_mm": OPTICAL_CLEARANCE_MM, "occurrences": measured}
+    if witness_failures:
+        report["unmeasured_witness_pairs"] = witness_failures
+    return report
 
 
 def pair_clearance_result(bodies: dict[str, str], result: dict) -> dict:
@@ -393,6 +464,62 @@ def verify(machine: Machine, budget_s: int = 300) -> dict:
             machine.design(label).unlink(missing_ok=True)
 
 
+def failure_messages(report: dict) -> list[str]:
+    """Describe each failed or incomplete check in the build's final status line."""
+    messages = []
+    for name, pose in report["poses"].items():
+        if pose["interferences"] or pose.get("issues"):
+            details = [f'{pose["interferences"]} interferences'] if pose["interferences"] else []
+            messages.append(f"pose {name}: " + ", ".join(details + pose.get("issues", [])))
+    for joint, sweep in report["sweeps"].items():
+        if sweep["contacts"] or sweep["unchecked_steps"]:
+            messages.append(f'sweep {joint}: {len(sweep["contacts"])} contacts, {sweep["unchecked_steps"]} unchecked steps')
+    support = report["support"]
+    if support["floating"] or support["unchecked"] or support.get("issues"):
+        details = [f'{len(support["floating"])} floating, {support["unchecked"]} unchecked']
+        messages.append("support: " + ", ".join(details + support.get("issues", [])))
+    for axis in AXIS:
+        for side, end in report["homing_room"][axis].items():
+            if not end["ok"]:
+                detail = f'{end["room_mm"]} mm' if end["complete"] else "incomplete"
+                messages.append(f"homing room {axis} {side}: {detail}")
+    for name, chain in report["chain_travel"]["chains"].items():
+        if not chain["ok"]:
+            detail = "incomplete flexible measurements" if not chain["flexible_complete"] else "below clearance or travel gate"
+            messages.append(f"chain travel {name}: {detail}")
+
+    flexible = report["flexible_clearance"]
+    gate = flexible["required_mm"]
+    missing_ends = {(pair["route"], pair["end"]) for pair in flexible.get("unmeasured_witness_pairs", [])}
+    incomplete = []
+    for name, route in flexible["occurrences"].items():
+        nearest = route["nearest"]
+        if nearest and nearest["distance_mm"] < gate - CAD_TOLERANCE_MM:
+            messages.append(f'flexible clearance: {name} {nearest["distance_mm"]} mm from {nearest["occurrence"]} (gate {gate})')
+        if not route["complete"]:
+            incomplete.append(name)
+        for i, end in enumerate(route["ends"]):
+            if not end["seated"] and (name, i) not in missing_ends:
+                messages.append(f'flexible seating: {name} at {end["occurrence"]}')
+        optics = route.get("optical")
+        if route.get("optical_incomplete"):
+            messages.append(f"optical clearance: {name} incomplete")
+        if optics and optics["distance_mm"] < flexible["optical_required_mm"] - CAD_TOLERANCE_MM:
+            messages.append(f'optical clearance: {name} {optics["distance_mm"]} mm from {optics["occurrence"]}')
+    if incomplete:
+        count = len(flexible.get("unmeasured_witness_pairs", []))
+        unit = "pair" if count == 1 else "pairs"
+        detail = f" ({count} witness {unit} not measured)" if count else ""
+        messages.append(f"flexible clearance: incomplete for {', '.join(incomplete)}{detail}")
+
+    pairs = report["flexible_pairs"]
+    if not pairs["ok"]:
+        count = sum(not pair["ok"] for pair in pairs["pairs"])
+        messages.append(f'flexible pairs: {count} failed, {pairs["unchecked_count"]} unchecked'
+                        + (", truncated" if pairs["truncated"] else ""))
+    return messages
+
+
 def _verify(machine: Machine, design: Path, budget_s: int) -> dict:
     L = machine.layout
     scripts = machine.folder("scripts")
@@ -409,16 +536,18 @@ def _verify(machine: Machine, design: Path, budget_s: int) -> dict:
         reached: dict[str, float] = {}
         boxes: dict[str, list] = {}
         count = None
+        issues = []
         drives = iter(values)  # the drive results come back in the order the joints were driven
         for r in run(_pose_script(name, values, budget_s), f"pose_{name}"):
             if "joint" in r and "values" in r:
-                reached[next(drives)] = r["values"][0]["value"]
+                joint = next(drives)
+                reached[joint] = r["values"][0]["value"]
                 if r.get("stopped_by_contact") or r.get("stopped_by_loop"):
-                    report["ok"] = False
+                    issues.append(f"{joint} drive stopped")
             elif "interferences" in r:
                 count = r["count"]
                 if r.get("budget_exceeded") or r.get("unchecked"):
-                    report["ok"] = False
+                    issues.append("incomplete interference check")
             elif "bodies" in r:
                 boxes[r["name"].split(":")[0]] = _group_box(r)  # "gantry:1": the group's own name
         if count is None:
@@ -436,7 +565,10 @@ def _verify(machine: Machine, design: Path, budget_s: int) -> dict:
                     moved = ((boxes[group][a] + boxes[group][a + 3]) - (home_boxes[group][a] + home_boxes[group][a + 3])) / 2
                     entry.setdefault("travel_mm", {})[joint] = round(moved, 3)
                     if abs(moved - value) > 0.01:
-                        report["ok"] = False
+                        issues.append(f"{joint} travel {moved:.3f} mm (expected {value:g})")
+        if issues:
+            entry["issues"] = issues
+            report["ok"] = False
         report["poses"][name] = entry
 
     for joint, (start, end) in ranges(L).items():
@@ -467,6 +599,13 @@ def _verify(machine: Machine, design: Path, budget_s: int) -> dict:
         "contact_within_mm": CONTACT_MM, "bodies": result["bodies"], "groups": len(groups),
         "floating": floating, "unchecked": result.get("unchecked_count", len(result.get("unchecked", []))),
     }
-    if floating or report["support"]["unchecked"] or result.get("truncated") or result["bodies"] != len(names):
+    issues = []
+    if result.get("truncated"):
+        issues.append("truncated clearance result")
+    if result["bodies"] != len(names):
+        issues.append(f'{result["bodies"]} bodies measured (expected {len(names)})')
+    if issues:
+        report["support"]["issues"] = issues
+    if floating or report["support"]["unchecked"] or issues:
         report["ok"] = False
     return report

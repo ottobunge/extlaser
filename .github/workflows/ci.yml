@@ -7,7 +7,7 @@ on:
 
 jobs:
   test:
-    name: Generator tests
+    name: Generator tests and flexible clearance matrix
     runs-on: ubuntu-latest
     outputs:
       sweep_machines: ${{ steps.sweep.outputs.machines }}

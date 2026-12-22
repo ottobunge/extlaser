@@ -212,6 +212,7 @@ class Machine:
         from .report import (
             write_reports,  # imported here: report imports build for machine_id
         )
+        from .verify import failure_messages
         from .verify import verify as verify_machine
 
         self._prepare_output()
@@ -224,4 +225,6 @@ class Machine:
             from .renders import render
             shots = render(self)
         summary.update(write_reports(self, verification, shots))
+        if verification is not None and not verification["ok"]:
+            summary["verification_failures"] = failure_messages(verification)
         return summary
