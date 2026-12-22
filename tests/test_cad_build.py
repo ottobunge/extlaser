@@ -12,8 +12,9 @@ import pytest
 from extlaser import cad
 from extlaser.build import Machine
 from extlaser.chain_verify import chain_travel, obstacles
-from extlaser.layout import HOME_ROOM_MM, LEVER_TRAVEL_MM, Spec
-from extlaser.verify import HOME_STRIKERS, flexible_clearance, flexible_pairs, placements, ranges
+from extlaser.dsl import Script
+from extlaser.layout import CHAIN, HOME_ROOM_MM, LEVER_TRAVEL_MM, Spec
+from extlaser.verify import HOME_STRIKERS, flexible_clearance, flexible_pairs, flexible_placements, placements, ranges
 
 pytestmark = pytest.mark.cad
 
@@ -253,16 +254,63 @@ def test_chain_clearance_rejects_a_misplaced_wire(built, monkeypatch, offset, ov
         assert pairs["ok"] and 0.5 <= row["distance_mm"] < 3.
         original = json.loads((machine.folder("reports") / "verification.json").read_text())
         rigid = obstacles(machine, d, placements(machine))
-        report, room = chain_travel(machine, rigid, original["homing_room"], pairs)
+        report, room = chain_travel(machine, rigid, original["homing_room"], pairs, flexible_placements(machine), design=d)
         assert not report["ok"] and room == original["homing_room"]
         entry = report["chains"]["chain_y"]
         assert entry["flexible_complete"] and not entry["ok"]
         assert entry["minimum_flexible"] == {"distance_mm": row["distance_mm"], "occurrence": "wire_limit_y"}
 
 
+@needs_cli
+def test_chain_travel_rejects_wire_clear_at_home(built):
+    machine, _ = built
+    detail = json.loads((machine.folder("reports") / "verification.json").read_text())
+    chain = machine.layout.chains()["y"]
+    low, _ = detail["chain_travel"]["chains"]["chain_y"]["own_interval_mm"]
+    x, y, z = chain.path_at(low)[1].through
+    s = Script("Wire close to the Y chain only at overtravel")
+    s.add("body.rename", body="wire_laser_return", name="original_wire_laser_return")
+    radius = 2.
+    s.cyl("wire_laser_return", (x - CHAIN["width"] / 2 - radius - 2., y, z - 2.), 4., 2 * radius)
+    script = machine.folder("scripts") / "wire_close_at_overtravel.json"
+    script.write_text(json.dumps(s.as_dict()))
+    design = machine.design("wire_close_at_overtravel")
+    cad.run_script(script, label=s.title, inp=machine.design(machine.id), save=design)
+    pairs = flexible_pairs(machine, design)
+    row, = (r for r in pairs["pairs"] if r["occurrences"] == ["chain_y", "wire_laser_return"])
+    assert row["distance_mm"] >= detail["chain_travel"]["required_mm"]
+    rigid = obstacles(machine, design, placements(machine))
+    report, room = chain_travel(machine, rigid, detail["homing_room"], pairs, flexible_placements(machine), design=design)
+    entry = report["chains"]["chain_y"]
+    assert room == detail["homing_room"]
+    assert entry["flexible_complete"] and entry["minimum_flexible"]["distance_mm"] >= report["required_mm"]
+    assert entry["minimum_flexible_over_travel"] == {
+        "occurrence": "wire_laser_return", "distance_mm": 2., "pose_mm": {"X": 0., "Y": low},
+    }
+    assert not entry["ok"] and not report["ok"]
+
+
+@needs_cli
+@pytest.mark.parametrize("spec", [(150, 150, 20, 40), (400, 300, 50, 50), (1500, 1500, 80, 50)])
+def test_chain_flexible_travel_on_reference_machines(built, spec, tmp_path):
+    machine, summary = built
+    if spec != (150, 150, 20, 40):
+        machine = Machine(Spec(*spec), tmp_path)
+        summary = machine.build(renders=False)
+    assert summary["summary"]["verification"]["ok"]
+    detail = json.loads((machine.folder("reports") / "verification.json").read_text())
+    report = detail["chain_travel"]
+    assert report["ok"]
+    for entry in report["chains"].values():
+        assert entry["flexible_complete"]
+        span = entry["own_interval_mm"][1] - entry["own_interval_mm"][0]
+        assert entry["stations_flexible"] >= 1 + math.ceil(span / 100.)
+        for field in ("minimum_flexible", "minimum_flexible_over_travel"):
+            assert entry[field]["distance_mm"] >= report["required_mm"]
+
+
 def _posed_chain(machine, axis, report):
     """Build the same envelope as the home model, posed at the reported minimum."""
-    from extlaser.dsl import Script
     from extlaser.parts import sweep_drag_chain
 
     chain = machine.layout.chains()[axis]
@@ -329,7 +377,8 @@ def test_chain_travel_fails_on_kernel_measured_obstacle(built):
     machine.assembly.frame.append(Occ("test_obstacle", "test_obstacle", (0., 0., 0.)))
     try:
         rigid = obstacles(machine, design, {"test_obstacle": "test_obstacle"})
-        report, room = chain_travel(machine, rigid, detail["homing_room"], detail["flexible_pairs"])
+        report, room = chain_travel(machine, rigid, detail["homing_room"], detail["flexible_pairs"],
+                                    flexible_placements(machine))
     finally:
         machine.assembly.frame.pop()
     assert not report["ok"] and report["chains"]["chain_y"]["minimum"]["distance_mm"] == 0.

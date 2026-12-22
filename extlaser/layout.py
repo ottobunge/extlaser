@@ -731,6 +731,14 @@ class Layout:
         ly = [self.endstop(axis)["origin"][1] + KW12["pins"][1] + 24. for axis in ("y", "yr")]
         meter_x, meter_y, _ = self.meter()["origin"]
         meter_y += METER["case"][2]
+        terminal_x = meter_x - METER["terminal_pitch"] / 2
+        chain_x = self.chains()["y"].fixed[0]
+        # The meter follows the fascia, which can move from one side of the
+        # chain to the other as the tube and frame widths change. Keep the
+        # lead and its deck opening on the nearer side of the chain envelope.
+        center_gap = (CHAIN["width"] + LASER_LEAD_OD) / 2 + 4.
+        offset = terminal_x - chain_x
+        return_x = chain_x + math.copysign(max(abs(offset), center_gap), offset)
         return {
             "wire_motor_l": (self.x_motor[0] + 28., self.y_m + 36.),
             "wire_motor_r": (self.x_motor[1], self.y_m + 36.),
@@ -738,7 +746,7 @@ class Layout:
             "wire_limit_yr": (self.xR + 39., ly[1]),
             "wire_chain_feed": (self.xL - 44., self.y_rear - 17.3),
             "wire_interlock": (self.Lx_in / 2 - 8., self.y_front + 80.),
-            "wire_laser_return": (meter_x - METER["terminal_pitch"] / 2, meter_y + 26.),
+            "wire_laser_return": (return_x, meter_y + 26.),
             "wire_meter_return": (meter_x + METER["terminal_pitch"] / 2, meter_y + 30.),
         }
 
@@ -921,10 +929,13 @@ class Layout:
         v, w = crossings["wire_meter_return"]
         meter_bay_z = max(bay - 7., psu_top + 7.)
         meter_row = front - 22.
+        crosses_bay = abs(p2[0] - v) >= min_jog
+        # Pass under the cathode lead before rising across the front of the bay.
+        drop = bay - 7. if crosses_bay else meter_bay_z
         # When both terminals use the same lane, a diagonal takes up the small offset.
-        meter_turn = ((v, meter_row, meter_bay_z), (p2[0], meter_row, meter_bay_z)) if abs(p2[0] - v) >= min_jog else ()
+        meter_turn = ((v, meter_row, drop), (p2[0], meter_row, meter_bay_z)) if crosses_bay else ()
         wire("wire_meter_return", "Current meter to laser PSU return",
-             (meter_out, (v, w, mz), (v, w, meter_bay_z), *meter_turn,
+             (meter_out, (v, w, mz), (v, w, drop), *meter_turn,
               (p2[0], p2[1], meter_bay_z), p2),
              ("tube_current_meter", "psu_laser"), diam=signal)
         return routes

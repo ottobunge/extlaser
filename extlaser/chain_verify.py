@@ -1,7 +1,8 @@
-"""Drag-chain clearance through rigid travel and against flexible routes at home."""
+"""Drag-chain clearance over travel, against rigid bounds and exact flexible solids."""
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
 from itertools import pairwise
@@ -9,12 +10,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import cad
+from .dsl import Script
 from .layout import CHAIN, EXHAUST, HOME_ROOM_MM, DragChain
+from .parts import sweep_drag_chain
 
 if TYPE_CHECKING:
     from .build import Machine
 
 STEP_MM = 0.5
+FLEXIBLE_STEP_MM = 100.
 CLEARANCE_MM = 3.
 EPSILON_MM = 1e-6
 
@@ -22,12 +26,12 @@ GANTRY = {"gantry", "head", "lens"}
 HEAD = {"head", "lens"}
 
 
-def sample_positions(low: float, high: float, *, anchors=()) -> list[float]:
-    """Include both limits and listed positions, with no interval larger than STEP_MM."""
+def sample_positions(low: float, high: float, *, anchors=(), step: float = STEP_MM) -> list[float]:
+    """Include both limits and listed positions, with no interval larger than step."""
     positions = sorted({low, high, *(value for value in anchors if low < value < high)})
     result = []
     for a, b in pairwise(positions):
-        steps = math.ceil((b - a) / STEP_MM)
+        steps = math.ceil((b - a) / step)
         result.extend(a + (b - a) * i / steps for i in range(steps))
     return [*result, high]
 
@@ -286,15 +290,80 @@ def _chain_flexible_clearance(chain: str, pairs: dict) -> dict:
     }
 
 
-def chain_travel(machine: Machine, rigid: list[Obstacle], room: dict, flexible_pairs: dict) -> tuple[dict, dict]:
-    """Check clearance against rigid travel bounds and exact flexible pairs at home.
+def _station_flexible_minimum(result: dict | None, body: str, against: dict[str, str]) -> dict | None:
+    """Require one exact, usable clearance for every opposing flexible body."""
+    if not result or result.get("truncated", True) or result.get("unchecked_count", 1) or result.get("unchecked"):
+        return None
+    distances = {row["body"]: row["distance_mm"] for row in result.get("nearest", {}).get(body, [])}
+    for row in result.get("overlaps", []):
+        other = row["b"] if row["a"] == body else row["a"]
+        distances[other] = 0.
+    if distances.keys() != against.keys() or not distances or not all(math.isfinite(d) and d >= 0. for d in distances.values()):
+        return None
+    other = min(against, key=distances.__getitem__)
+    return {"distance_mm": round(distances[other], 6), "occurrence": against[other]}
+
+
+def _scan_flexible_travel(machine: Machine, chain: DragChain, interval: list[float], bodies: dict[str, str], design: Path) -> dict:
+    """Sweep fresh chain solids against the modelled flexible shapes carried by their groups."""
+    joint = "XY"[chain.axis]
+    name = f"chain_{joint.lower()}"
+    against = {body: occurrence for body, occurrence in bodies.items() if occurrence != name}
+    stations = sample_positions(*interval, step=FLEXIBLE_STEP_MM)
+    script = Script(f"{joint} chain clearance to flexible occurrences")
+    script.add("joint.limits", joint=joint, min=interval[0], max=interval[1])
+    queries = []
+    for i, value in enumerate(stations):
+        if min(chain.runs(value)) <= 0.:
+            continue
+        body = f"{name}_station_{i}"
+        sweep_drag_chain(script, joint.lower(), chain.path_at(value), body)
+        queries.append((len(script.commands), body, value))
+        script.add("joint.drive", joint=joint, value=value, quiet=True)
+        script.add("inspect.clearance", bodies=[body], against=list(against), nearest=len(against))
+    path = machine.folder("scripts") / f"{name}_flexible_travel.json"
+    path.write_text(json.dumps(script.as_dict()))
+    try:
+        results = cad.run_script(path, label=script.title, inp=design).get("results", [])
+        complete = len(results) == len(script.commands)
+    except cad.CadError as error:
+        results = error.results.get("results", []) if isinstance(error.results, dict) else []
+        complete = False
+    measured = []
+    for index, body, value in queries:
+        if index + 1 >= len(results):
+            break
+        reached = (results[index] or {}).get("values", [])
+        if len(reached) != 1 or abs(reached[0]["value"] - value) > EPSILON_MM:
+            continue
+        entry = _station_flexible_minimum(results[index + 1], body, against)
+        if entry is not None:
+            pose = dict.fromkeys("XY", 0.)
+            pose[joint] = value
+            measured.append({**entry, "pose_mm": pose})
+    minimum = min(measured, key=lambda row: row["distance_mm"], default=None)
+    complete &= len(measured) == len(stations)
+    return {
+        "stations_flexible": len(measured),
+        "minimum_flexible_over_travel": minimum,
+        "flexible_complete": complete,
+        "ok": complete and minimum is not None and minimum["distance_mm"] >= CLEARANCE_MM - EPSILON_MM,
+    }
+
+
+def chain_travel(
+    machine: Machine, rigid: list[Obstacle], room: dict, flexible_pairs: dict,
+    flexible_bodies: dict[str, str], *, design: Path | None = None,
+) -> tuple[dict, dict]:
+    """Check rigid travel bounds and exact flexible clearance at home and over travel.
 
     Each chain is evaluated on its own joint's sample grid. For each of those
     poses the closest lateral position is computed over the entire other
     joint's interval, including both overtravel allowances. Moving lens
-    bodies use the union of their boxes over Z. The flexible bodies are only
-    drawn at home, so their clearances gate the build independently of the
-    rigid overtravel limits.
+    bodies use the union of their boxes over Z. The exact flexible checks keep
+    the other joints at the built pose and retain the shape of the opposing
+    flexible bodies. They gate the build independently of the rigid overtravel
+    limits.
     """
     L = machine.layout
     nominal = ((-L.X / 2, L.X / 2), (-L.Y / 2, L.Y / 2), (0., L.Z))
@@ -320,10 +389,18 @@ def chain_travel(machine: Machine, rigid: list[Obstacle], room: dict, flexible_p
                     entry.update(room_mm=round(distance, 3), limiter=name, nearest_pair=None, at_least=False,
                                  ok=entry["complete"] and (end != "home" or distance >= HOME_ROOM_MM))
             combined[axis][end] = entry
-    for name, entry in entries.items():
-        flexible = _chain_flexible_clearance(name, flexible_pairs)
-        flexible["ok"] &= entry["ok"]
-        entry.update(flexible)
+    source = design or machine.design(machine.id)
+    for key, chain in chains.items():
+        name = f"chain_{key}"
+        entry = entries[name]
+        home = _chain_flexible_clearance(name, flexible_pairs)
+        travel = _scan_flexible_travel(machine, chain, entry["own_interval_mm"], flexible_bodies, source)
+        entry.update(minimum_flexible=home["minimum_flexible"],
+                     stations_flexible=travel["stations_flexible"],
+                     minimum_flexible_over_travel=travel["minimum_flexible_over_travel"],
+                     flexible_complete=home["flexible_complete"] and travel["flexible_complete"],
+                     ok=entry["ok"] and home["ok"] and travel["ok"])
     report = {"ok": all(entry["ok"] for entry in entries.values()), "step_mm": STEP_MM,
+              "flexible_step_mm": FLEXIBLE_STEP_MM,
               "required_mm": CLEARANCE_MM, "required_upper_run_mm": CHAIN["end_run"], "chains": entries}
     return report, combined

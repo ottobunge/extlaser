@@ -4,7 +4,14 @@ from itertools import pairwise
 
 import pytest
 
-from extlaser.chain_verify import Obstacle, _chain_flexible_clearance, _scan_chain, sample_positions
+from extlaser.chain_verify import (
+    FLEXIBLE_STEP_MM,
+    Obstacle,
+    _chain_flexible_clearance,
+    _scan_chain,
+    _station_flexible_minimum,
+    sample_positions,
+)
 from extlaser.verify import pair_clearance_result
 
 
@@ -18,6 +25,29 @@ def test_chain_pose_samples_include_limits_and_requested_stations(low, high, anc
     assert stations[0] == low and stations[-1] == high
     assert {anchor for anchor in anchors if low <= anchor <= high} <= set(stations)
     assert all(0. < b - a <= 2. + 1e-9 for a, b in pairwise(stations))
+
+
+@pytest.mark.parametrize(("low", "high"), [(-85.73, 89.98), (-210.77, 210.16), (-776.984, 764.98)])
+def test_flexible_travel_stations_include_overtravel_ends(low, high):
+    stations = sample_positions(low, high, step=FLEXIBLE_STEP_MM)
+    assert stations == sample_positions(low, high, step=FLEXIBLE_STEP_MM)
+    assert (stations[0], stations[-1]) == (low, high)
+    assert all(0. < b - a <= 100. for a, b in pairwise(stations))
+    if high - low > 1500.:
+        assert len(stations[1:-1]) >= 15
+
+
+@pytest.mark.parametrize("failure", ["unchecked_count", "truncated", "missing_neighbor"])
+def test_flexible_travel_station_rejects_incomplete_kernel_results(failure):
+    result = {"nearest": {"posed_chain": [{"body": "wire_body", "distance_mm": 4.}]},
+              "overlaps": [], "unchecked": [], "unchecked_count": 0, "truncated": False}
+    bodies = {"wire_body": "wire"}
+    assert _station_flexible_minimum(result, "posed_chain", bodies) == {"distance_mm": 4., "occurrence": "wire"}
+    if failure == "missing_neighbor":
+        result["nearest"].clear()
+    else:
+        result[failure] = True
+    assert _station_flexible_minimum(result, "posed_chain", bodies) is None
 
 
 def test_chain_scan_failure_when_upper_run_is_too_short(layout):

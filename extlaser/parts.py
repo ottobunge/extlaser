@@ -1138,15 +1138,16 @@ def service_tube(route: TubeRoute) -> Part:
 
 def sweep_drag_chain(s: Script, axis: str, segments: tuple[PathSegment, ...], body: str) -> None:
     """Sweep the hollow chain envelope along its posed straight runs and return."""
-    path = s.path3d("route", segments)
+    route, section = f"{body}_route", f"{body}_section"
+    path = s.path3d(route, segments)
     w, h = CHAIN["width"] / 2, CHAIN["height"] / 2
     wi, hi = CHAIN["inside_width"] / 2, CHAIN["inside_height"] / 2
     across = (0, 1, 0) if axis == "x" else (-1, 0, 0)
-    s.add("sketch.create", name="section", plane={"origin": segments[0].start, "x_dir": across, "y_dir": (0, 0, 1)})
+    s.add("sketch.create", name=section, plane={"origin": segments[0].start, "x_dir": across, "y_dir": (0, 0, 1)})
     s.sketch_rect((-w, -h), (w, h))
     s.sketch_rect((-wi, -hi), (wi, hi))
     s.add("sketch.finish")
-    s.add("solid.sweep", sketch="section", path_sketch="route", path=path, profiles=[{"point": (w - 1, 0)}],
+    s.add("solid.sweep", sketch=section, path_sketch=route, path=path, profiles=[{"point": (w - 1, 0)}],
           body_name=body)
 
 

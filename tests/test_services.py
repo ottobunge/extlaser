@@ -4,7 +4,7 @@ import math
 import pytest
 
 from extlaser.assembly import Assembly
-from extlaser.layout import BULKHEAD, CHAIN, CHAIN_HOME_ALLOWANCE, DECK_CABLE_HOLE, EXHAUST
+from extlaser.layout import BULKHEAD, CHAIN, CHAIN_HOME_ALLOWANCE, DECK_CABLE_HOLE, EXHAUST, LASER_LEAD_OD, Layout, Spec
 from extlaser.parts import all_parts
 from extlaser.verify import _flexible_result
 
@@ -78,6 +78,30 @@ def test_wiring_penetrations_and_exhaust_opening_follow_the_layout(layout):
     assert duct.path[0].start == layout.exhaust_plenum()[-1][0]
 
 
+@pytest.mark.parametrize("x", [400., 550., 571., 571.6, 590., 1478.01, 1500.])
+def test_meter_riser_clears_the_y_chain_as_the_fascia_moves(x):
+    layout = Layout(Spec(x, 1500, 80, 50))
+    chain_x, _, low_z = layout.chains()["y"].fixed
+    _, _, high_z = layout.chains()["y"].moving
+    riser_x, riser_y = layout.deck_cable_crossings()["wire_laser_return"]
+    lead = next(route for route in layout.wire_routes() if route.name == "wire_laser_return")
+    riser, = [segment for segment in lead.path if segment.start[2] <= low_z and segment.end[2] >= high_z]
+    assert riser.start[:2] == riser.end[:2] == (riser_x, riser_y)
+    assert abs(riser_x - chain_x) - (CHAIN["width"] + LASER_LEAD_OD) / 2 >= 4. - 1e-9
+
+
+@pytest.mark.parametrize("spec", [(600, 400, 80, 80), (100, 1500, 20, 130)])
+def test_meter_leads_keep_their_height_separation_above_tall_power_supplies(spec):
+    layout = Layout(Spec(*spec))
+    routes = {route.name: route for route in layout.wire_routes()}
+    incoming, outgoing = routes["wire_laser_return"], routes["wire_meter_return"]
+    across = max(incoming.path, key=lambda leg: abs(leg.end[0] - leg.start[0]))
+    y = across.start[1]
+    below, = (leg for leg in outgoing.path if leg.end[1] < y < leg.start[1] and leg.start[0] == leg.end[0])
+    assert across.start[2] == across.end[2] and below.start[2] == below.end[2]
+    assert across.start[2] - below.start[2] >= (incoming.diameter + outgoing.diameter) / 2 + 1.
+
+
 @pytest.mark.parametrize(("clearance", "gap", "probe", "complete", "ok"), [
     (3., 0.6, True, True, True),
     (2.99, 0., True, True, False),
@@ -102,7 +126,6 @@ def test_flexible_clearance_decision(clearance, gap, probe, complete, ok):
 ])
 def test_machine_constructs_service_routes_with_short_offsets(x, y, z, power, tmp_path):
     from extlaser.build import Machine
-    from extlaser.layout import Spec
 
     machine = Machine(Spec(x, y, z, power), tmp_path)
     for name in ("wire_motor_z", "wire_meter_return"):

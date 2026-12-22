@@ -97,14 +97,20 @@ the meter placement and representative lead routing. The BOM lists wire lengths 
 * each flexible route is seated at both ends within 0.6 mm and stays at least 3 mm from unrelated rigid parts at the home pose, with 10 mm from the beam and mirrors for the wires;
 * every picture holds its whole machine: the camera is worked out from what the kernel measures, and the picture's own pixels are read back to confirm nothing ran off an edge.
 
-For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 201 rigid bodies form one connected group. The belts, hoses, drag chains, exhaust duct and wires have their own checks. `reports/summary.json` lists the rigid-check exclusions. `reports/verification.json` records home-pose seating and rigid clearance, the clearance of all 300 flexible pairs, and the clearance of both chains through travel and overtravel. Each chain is redrawn at intervals of 0.5 mm or less, with clearance bounded over the entire other axis.
-At the modelled home pose, both chains must also clear every other flexible occurrence by at least 3 mm.
+For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 201 rigid bodies form one connected group. The belts, hoses, drag chains, exhaust duct and wires have their own checks. `reports/summary.json` lists the rigid-check exclusions. `reports/verification.json` records home-pose seating and rigid clearance, the clearance of all 300 flexible pairs, and the clearance of both chains through travel and overtravel. For rigid clearance, each chain envelope is evaluated at intervals of 0.5 mm or less, with clearance bounded over the entire other axis.
+Both chains must clear every other flexible occurrence by at least 3 mm at the modelled pose and at SolidCraft stations no more than 100 mm apart through travel, including both overtravel ends. The other axes stay at the modelled position. Cables and hoses keep their drawn shapes and follow their mounting groups as the checked chain changes shape.
+
+| Travel and tube | X chain at modelled pose / across travel | Y chain at modelled pose / across travel |
+|---|---:|---:|
+| 150 x 150 x 20 mm, 40 W | 3.100 / 3.100 mm | 3.750 / 3.750 mm |
+| 400 x 300 x 50 mm, 50 W | 3.100 / 3.100 mm | 3.793 / 3.750 mm |
+| 1500 x 1500 x 80 mm, 50 W | 3.250 / 3.250 mm | 3.793 / 3.750 mm |
 
 Each home-switch end must have 10 mm of homing room for an estimated 6 mm
 of roller movement. The report names the rigid pair or chain that limits
 travel at each end of all three axes. [Home switch and travel details](docs/design.md#home-switches-and-door-interlock)
 
-`task test:all` runs the same build on a 150 x 150 x 20 mm machine and checks its ten pictures too.
+`task test:all` builds all three reference machines and checks the ten pictures of the 150 x 150 x 20 mm machine.
 
 ## Without Nix
 

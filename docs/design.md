@@ -286,6 +286,8 @@ height at the Z motor and in lateral position at the meter return use
 sloping runs to preserve the 5 mm wire bend radius. When the laser PSU
 sits across the bay from the anode, the anode lead crosses behind the other
 deck drops. The carrier feed rises above the PSU where their paths meet.
+The meter-to-PSU return passes under the tube-to-meter lead before it rises
+to the PSU's height.
 
 The belts, hoses, drag chains, exhaust duct and wires have their own
 checks. At the modelled pose the report checks both end seats to 0.6 mm,
@@ -301,12 +303,24 @@ between the sampled poses. The check requires a valid return,
 at least 20 mm of upper straight run at home overtravel, and at least 3 mm
 of clearance from rigid parts other than the chain's own brackets.
 The left Y switch cable angles inboard of the lower return, and the X
-switch cable rises over the upper return.
-At home, SolidCraft measures each chain against the other flexible
-occurrences and requires at least 3 mm of clearance. The report records
-the nearest flexible occurrence as `minimum_flexible`. The model draws
-hoses and wires up to the carrier exits and accounts for the runs inside
-the carriers in the stock lengths.
+switch cable rises over the upper return. The tube-to-meter lead and its
+deck opening stay to one side of the Y chain as the frame width changes.
+
+SolidCraft requires at least 3 mm between each chain and every other
+flexible occurrence at the modelled pose and at stations no more than
+100 mm apart on the chain's own axis, including both overtravel ends.
+The other axes stay at the modelled position. The report records
+`minimum_flexible` at the modelled pose, `stations_flexible` for the
+number of measured poses, and `minimum_flexible_over_travel` for the
+lowest station clearance and its pose. An incomplete measurement fails
+the check. The model draws hoses and wires up to the carrier exits and
+accounts for the runs inside the carriers in the stock lengths.
+
+| Travel and tube | X chain at modelled pose / across travel | Y chain at modelled pose / across travel | Stations, X / Y |
+|---|---:|---:|---:|
+| 150 x 150 x 20 mm, 40 W | 3.100 / 3.100 mm | 3.750 / 3.750 mm | 3 / 3 |
+| 400 x 300 x 50 mm, 50 W | 3.100 / 3.100 mm | 3.793 / 3.750 mm | 6 / 5 |
+| 1500 x 1500 x 80 mm, 50 W | 3.250 / 3.250 mm | 3.793 / 3.750 mm | 17 / 17 |
 
 ## The electronics bay
 
@@ -377,7 +391,10 @@ on it, which is the point of generating the machine.
   spacers, washers and nuts, and meter clamp nuts also have placed geometry.
 * **T-slots** in the extrusion are a simplified profile: a 6.2 mouth and an
   8 mm channel; it stands in for the real T and is narrower than a T-nut.
-* **Service routes** show the in-machine hoses, duct and wires at rest. The blower, external duct, chiller and air pump are listed to buy.
+* **Service routes** show the in-machine hoses, duct and wires at the modelled
+  pose. Only the chain being checked is redrawn during the travel check.
+  The other flexible parts keep their drawn shapes and follow their mounting
+  groups. The blower, external duct, chiller and air pump are listed to buy.
 * **The honeycomb** is a solid block; the controller and PSUs are boxes.
 * **Mass** is estimated from each part's volume and a library density:
   plywood and the honeycomb as oak (0.75 g/cm3), the acrylic pane as

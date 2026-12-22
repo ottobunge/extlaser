@@ -14,7 +14,7 @@ The CAD kernel answers each check using the modelled solids:
   a body joined to nothing by that list hangs in the air.
 * flexible clearance: are the modelled ends seated and clear of rigid parts at home?
 * flexible pairs: are all flexible bodies separated at home?
-* chain travel: do both chain envelopes clear the rigid assembly through overtravel?
+* chain travel: do both chains clear rigid bounds and flexible solids through overtravel?
 """
 from __future__ import annotations
 
@@ -46,6 +46,7 @@ FLEXIBLE_CLEARANCE_MM = 3.0
 PAIR_CLEARANCE_MM = 0.5
 OPTICAL_CLEARANCE_MM = 10.0
 END_PROBE_RADIUS_MM = 0.02
+BEAM_PROBE_DIAMETER_MM = 0.02  # The kernel rejects thinner cylinders on long beam segments.
 CAD_TOLERANCE_MM = 1e-6
 ROOM_SEARCH_MM = 60.0
 HOME_STRIKERS = {
@@ -197,7 +198,7 @@ def flexible_clearance(machine: Machine, design: Path | None = None) -> dict:
     beam = machine.layout.beam_segments()
     for name, (start, length, axis) in beam.items():
         commands.append({"command": "solid.cylinder", "params": {
-            "body_name": name, "base": start, "height": length, "axis": axis, "diameter": 0.001,
+            "body_name": name, "base": start, "height": length, "axis": axis, "diameter": BEAM_PROBE_DIAMETER_MM,
         }})
     mirrors = {by_occurrence[f"m{i}_mirror"]: f"m{i}_mirror" for i in range(1, 4)}
     commands.append({"command": "inspect.clearance", "params": {
@@ -281,10 +282,15 @@ def pair_clearance_result(bodies: dict[str, str], result: dict) -> dict:
     }
 
 
+def flexible_placements(machine: Machine) -> dict[str, str]:
+    """Map the kernel's body names to all flexible occurrences."""
+    routes = machine.assembly.flexible_routes()
+    return {body: name for body, name in placements(machine, include_flexible=True).items() if name in routes}
+
+
 def flexible_pairs(machine: Machine, design: Path | None = None) -> dict:
     """Measure all unordered flexible pairs on the complete home-pose assembly."""
-    routes = machine.assembly.flexible_routes()
-    bodies = {body: name for body, name in placements(machine, include_flexible=True).items() if name in routes}
+    bodies = flexible_placements(machine)
     script = machine.folder("scripts") / "flexible_pairs.json"
     script.write_text(json.dumps({"title": "Flexible pairs at home", "commands": [{
         "command": "inspect.clearance", "params": {"pairs": list(combinations(bodies, 2)), "nearest": len(bodies) - 1},
@@ -357,7 +363,7 @@ def homing_room(machine: Machine, budget_s: int = 300) -> dict:
 
 
 def verify(machine: Machine, budget_s: int = 300) -> dict:
-    """Check rigid parts and chains through travel, and all flexible bodies at home."""
+    """Check rigid parts and chains through travel, and all flexible pairs at home."""
     omitted = tuple(machine.assembly.flexible_routes())
     subdesigns = {group: f"sub_{group}_checks" for group, occurrences in machine.assembly.groups.items()
                   if any(o.name in omitted for o in occurrences)}
@@ -374,7 +380,8 @@ def verify(machine: Machine, budget_s: int = 300) -> dict:
         room = homing_room(machine, budget_s)
         report = _verify(machine, design, budget_s)
         pairs = flexible_pairs(machine)
-        travel, room = chain_travel(machine, obstacles(machine, design, placements(machine)), room, pairs)
+        travel, room = chain_travel(machine, obstacles(machine, design, placements(machine)), room, pairs,
+                                   flexible_placements(machine))
         report["homing_room"] = room
         report["chain_travel"] = travel
         report["flexible_clearance"] = flexible_clearance(machine)
