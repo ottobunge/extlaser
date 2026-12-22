@@ -211,6 +211,14 @@ last clear travel on the CAD sweep, refined to 0.02 mm at the first new contact.
 | Y | 29.84 mm | Door window and Z motor | 14.98 mm | Left joint plate and motor tower |
 | Z | 10.48 mm | Lead-screw nut and coupler | 2.98 mm | Nozzle and honeycomb |
 
+The KW12-3 drawing gives no lever travel. The housing, hole pattern and
+terminal pitch follow that drawing. Lever height, roller diameter and
+terminal thickness are estimated from it, so check the switch variant before
+printing the brackets. Before relying on automatic homing, confirm on a real
+switch that it closes within 6 mm of roller travel: the straight section of
+each striker holds the lever where the lead-in left it and does not depress
+it further.
+
 The door's latch edge is above the window, opposite the bottom hinges.
 The AZ15 ZVK-M16 body mounts on a wedge under the fixed front top rail,
 near its right end. A second wedge bolts the B1 tongue to the door's
