@@ -33,6 +33,8 @@ Three machines are in [`machines/`](machines): the default 400 x 300 x 50 mm wit
 
 ## What a build leaves
 
+A rebuild replaces that machine's output folder.
+
 ```
 build/lc400x300x50-50w/
   step/       the assembly (lc400x300x50-50w.step), every part, and the four moving groups:

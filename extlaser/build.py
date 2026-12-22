@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -63,6 +64,14 @@ class Machine:
         self.free: list = []
 
     # ------------------------------------------------------------------ paths
+    def _prepare_output(self) -> None:
+        """Start with an empty machine folder, without following a link in its place."""
+        if self.dir.is_symlink():
+            self.dir.unlink()
+        elif self.dir.exists():
+            shutil.rmtree(self.dir)
+        self.dir.mkdir(parents=True)
+
     def folder(self, name: str) -> Path:
         path = self.dir / name
         path.mkdir(parents=True, exist_ok=True)
@@ -205,6 +214,7 @@ class Machine:
         )
         from .verify import verify as verify_machine
 
+        self._prepare_output()
         self.build_parts(jobs)
         self.build_assembly()
         summary: dict = {"machine": self.id, "cad": cad.version()}
