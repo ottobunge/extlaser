@@ -85,6 +85,13 @@ the meter placement and representative lead routing. The BOM lists wire lengths 
 
 ## How it is checked
 
+Inside `nix develop`, run `bash sweep.sh` to verify the three presets,
+the two other reference machines and the three boundary cases. The full
+sweep took about 58 minutes on the verification machine. A passing row has
+zero interferences, sweep contacts and floating parts, all flexible ends
+seated, and `0` and `PASS` in the last columns. Use `bash sweep.sh --help`
+for the machine IDs and options.
+
 `python -m extlaser matrix` constructs the parts and assembly data for 4,620
 combinations of X, Y, Z and tube power without the CAD kernel. It prints
 each failing spec and exits with an error if any fail.
