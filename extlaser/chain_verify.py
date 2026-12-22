@@ -1,4 +1,4 @@
-"""Conservative chain clearance against the rigid geometry's bounding boxes."""
+"""Drag-chain clearance through rigid travel and against flexible routes at home."""
 
 from __future__ import annotations
 
@@ -269,13 +269,32 @@ def _chain_limited_room(key, end, room, chain, rigid, limits, nominal):
     return low
 
 
-def chain_travel(machine: Machine, rigid: list[Obstacle], room: dict) -> tuple[dict, dict]:
-    """Redraw the chain envelopes and check them against the rigid travel bounds.
+def _chain_flexible_clearance(chain: str, pairs: dict) -> dict:
+    """Apply the chain's clearance requirement to its exact home-pose pairs."""
+    rows = [row for row in pairs["pairs"] if chain in row["occurrences"]]
+    measured = [row for row in rows if row["distance_mm"] is not None and "reason" not in row]
+    nearest = min(measured, key=lambda row: row["distance_mm"], default=None)
+    complete = nearest is not None and len(measured) == len(rows) and not pairs["truncated"]
+    minimum = None
+    if nearest is not None:
+        other, = (name for name in nearest["occurrences"] if name != chain)
+        minimum = {"distance_mm": nearest["distance_mm"], "occurrence": other}
+    return {
+        "minimum_flexible": minimum,
+        "flexible_complete": complete,
+        "ok": complete and minimum["distance_mm"] >= CLEARANCE_MM - EPSILON_MM,
+    }
+
+
+def chain_travel(machine: Machine, rigid: list[Obstacle], room: dict, flexible_pairs: dict) -> tuple[dict, dict]:
+    """Check clearance against rigid travel bounds and exact flexible pairs at home.
 
     Each chain is evaluated on its own joint's sample grid. For each of those
     poses the closest lateral position is computed over the entire other
     joint's interval, including both overtravel allowances. Moving lens
-    bodies use the union of their boxes over Z.
+    bodies use the union of their boxes over Z. The flexible bodies are only
+    drawn at home, so their clearances gate the build independently of the
+    rigid overtravel limits.
     """
     L = machine.layout
     nominal = ((-L.X / 2, L.X / 2), (-L.Y / 2, L.Y / 2), (0., L.Z))
@@ -301,6 +320,10 @@ def chain_travel(machine: Machine, rigid: list[Obstacle], room: dict) -> tuple[d
                     entry.update(room_mm=round(distance, 3), limiter=name, nearest_pair=None, at_least=False,
                                  ok=entry["complete"] and (end != "home" or distance >= HOME_ROOM_MM))
             combined[axis][end] = entry
+    for name, entry in entries.items():
+        flexible = _chain_flexible_clearance(name, flexible_pairs)
+        flexible["ok"] &= entry["ok"]
+        entry.update(flexible)
     report = {"ok": all(entry["ok"] for entry in entries.values()), "step_mm": STEP_MM,
               "required_mm": CLEARANCE_MM, "required_upper_run_mm": CHAIN["end_run"], "chains": entries}
     return report, combined

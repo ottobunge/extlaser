@@ -11,6 +11,7 @@ import pytest
 
 from extlaser import cad
 from extlaser.build import Machine
+from extlaser.chain_verify import chain_travel, obstacles
 from extlaser.layout import HOME_ROOM_MM, LEVER_TRAVEL_MM, Spec
 from extlaser.verify import HOME_STRIKERS, flexible_clearance, flexible_pairs, placements, ranges
 
@@ -235,18 +236,28 @@ def test_flexible_pair_report_measures_all_pairs(built):
 
 
 @needs_cli
-def test_flexible_pairs_fails_when_a_cable_overlaps_a_chain(built, monkeypatch):
+@pytest.mark.parametrize(("offset", "overlap"), [(-2., False), (-5.5, True)])
+def test_chain_clearance_rejects_a_misplaced_wire(built, monkeypatch, offset, overlap):
     machine, _ = built
-    frame = [replace(o, translate=(-2., 0., 0.)) if o.name == "wire_limit_y" else o for o in machine.assembly.frame]
+    frame = [replace(o, translate=(offset, 0., 0.)) if o.name == "wire_limit_y" else o for o in machine.assembly.frame]
     monkeypatch.setattr(machine.assembly, "frame", frame)
-    script = machine.folder("scripts") / "overlapping_cable.json"
-    d = machine.design("overlapping_cable")
+    script = machine.folder("scripts") / "misplaced_switch_wire.json"
+    d = machine.design("misplaced_switch_wire")
     script.write_text(json.dumps(machine.assembly_script(reports=False)))
-    cad.run_script(script, label="overlapping cable", save=d)
-    report = flexible_pairs(machine, d)
-    assert not report["ok"]
-    row, = (r for r in report["pairs"] if r["occurrences"] == ["chain_y", "wire_limit_y"])
-    assert not row["ok"] and row["overlap_mm3"] > 0.
+    cad.run_script(script, label="misplaced switch wire", save=d)
+    pairs = flexible_pairs(machine, d)
+    row, = (r for r in pairs["pairs"] if r["occurrences"] == ["chain_y", "wire_limit_y"])
+    if overlap:
+        assert not pairs["ok"] and not row["ok"] and row["overlap_mm3"] > 0.
+    else:
+        assert pairs["ok"] and 0.5 <= row["distance_mm"] < 3.
+        original = json.loads((machine.folder("reports") / "verification.json").read_text())
+        rigid = obstacles(machine, d, placements(machine))
+        report, room = chain_travel(machine, rigid, original["homing_room"], pairs)
+        assert not report["ok"] and room == original["homing_room"]
+        entry = report["chains"]["chain_y"]
+        assert entry["flexible_complete"] and not entry["ok"]
+        assert entry["minimum_flexible"] == {"distance_mm": row["distance_mm"], "occurrence": "wire_limit_y"}
 
 
 def _posed_chain(machine, axis, report):
@@ -275,6 +286,12 @@ def test_chain_clearance_bound_agrees_with_a_posed_kernel_sweep(built, axis):
     report = detail["chain_travel"]
     assert report["ok"]
     entry = report["chains"][f"chain_{axis}"]
+    assert entry["flexible_complete"]
+    assert entry["minimum_flexible"]["distance_mm"] >= report["required_mm"]
+    minimum = entry["minimum_flexible"]
+    pair, = (row for row in detail["flexible_pairs"]["pairs"]
+             if set(row["occurrences"]) == {f"chain_{axis}", minimum["occurrence"]})
+    assert pair["distance_mm"] == minimum["distance_mm"]
     s, name = _posed_chain(machine, axis, entry)
     ignore = {f"chain_{axis}_{end}" for end in ("fixed", "moving")}
     against = [body for body, occurrence in placements(machine, include_flexible=True).items()
@@ -292,8 +309,6 @@ def test_chain_clearance_bound_agrees_with_a_posed_kernel_sweep(built, axis):
 
 @needs_cli
 def test_chain_travel_fails_on_kernel_measured_obstacle(built):
-    from extlaser.chain_verify import chain_travel, obstacles
-
     machine, _ = built
     detail = json.loads((machine.folder("reports") / "verification.json").read_text())
     entry = detail["chain_travel"]["chains"]["chain_y"]
@@ -314,7 +329,7 @@ def test_chain_travel_fails_on_kernel_measured_obstacle(built):
     machine.assembly.frame.append(Occ("test_obstacle", "test_obstacle", (0., 0., 0.)))
     try:
         rigid = obstacles(machine, design, {"test_obstacle": "test_obstacle"})
-        report, room = chain_travel(machine, rigid, detail["homing_room"])
+        report, room = chain_travel(machine, rigid, detail["homing_room"], detail["flexible_pairs"])
     finally:
         machine.assembly.frame.pop()
     assert not report["ok"] and report["chains"]["chain_y"]["minimum"]["distance_mm"] == 0.

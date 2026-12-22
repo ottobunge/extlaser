@@ -300,6 +300,13 @@ clearance over the entire other axis. The report includes a lower bound
 between the sampled poses. The check requires a valid return,
 at least 20 mm of upper straight run at home overtravel, and at least 3 mm
 of clearance from rigid parts other than the chain's own brackets.
+The left Y switch cable angles inboard of the lower return, and the X
+switch cable rises over the upper return.
+At home, SolidCraft measures each chain against the other flexible
+occurrences and requires at least 3 mm of clearance. The report records
+the nearest flexible occurrence as `minimum_flexible`. The model draws
+hoses and wires up to the carrier exits and accounts for the runs inside
+the carriers in the stock lengths.
 
 ## The electronics bay
 

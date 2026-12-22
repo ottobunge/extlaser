@@ -94,6 +94,7 @@ the meter placement and representative lead routing. The BOM lists wire lengths 
 * every picture holds its whole machine: the camera is worked out from what the kernel measures, and the picture's own pixels are read back to confirm nothing ran off an edge.
 
 For the default machine, `reports/verification.json` records 14 poses without interference and four sweeps without contact (X at 41 positions, Y at 31, Z at 11, and the door at 20). All 201 rigid bodies form one connected group. The belts, hoses, drag chains, exhaust duct and wires have their own checks. `reports/summary.json` lists the rigid-check exclusions. `reports/verification.json` records home-pose seating and rigid clearance, the clearance of all 300 flexible pairs, and the clearance of both chains through travel and overtravel. Each chain is redrawn at intervals of 0.5 mm or less, with clearance bounded over the entire other axis.
+At the modelled home pose, both chains must also clear every other flexible occurrence by at least 3 mm.
 
 Each home-switch end must have 10 mm of homing room for an estimated 6 mm
 of roller movement. The report names the rigid pair or chain that limits

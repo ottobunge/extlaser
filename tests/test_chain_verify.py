@@ -4,7 +4,7 @@ from itertools import pairwise
 
 import pytest
 
-from extlaser.chain_verify import Obstacle, _scan_chain, sample_positions
+from extlaser.chain_verify import Obstacle, _chain_flexible_clearance, _scan_chain, sample_positions
 from extlaser.verify import pair_clearance_result
 
 
@@ -54,3 +54,20 @@ def test_flexible_pair_clearance_fails_when_measurement_is_short_or_incomplete(d
     })
     assert result["ok"] is ok
     assert result["pair_count"] == 1
+
+
+@pytest.mark.parametrize(("unchecked", "truncated", "ok"), [
+    (False, False, True),
+    (True, False, False),
+    (False, True, False),
+])
+def test_chain_flexible_clearance_requires_complete_pair_measurements(unchecked, truncated, ok):
+    pair = {"occurrences": ["chain_y", "wire_limit_y"], "distance_mm": 4.}
+    if unchecked:
+        pair["reason"] = "boolean failed"
+    pairs = {"truncated": truncated, "pairs": [
+        pair, {"occurrences": ["chain_y", "air_bridge"], "distance_mm": 5.},
+    ]}
+    report = _chain_flexible_clearance("chain_y", pairs)
+    assert report["flexible_complete"] is ok
+    assert report["ok"] is ok

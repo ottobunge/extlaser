@@ -734,7 +734,7 @@ class Layout:
         return {
             "wire_motor_l": (self.x_motor[0] + 28., self.y_m + 36.),
             "wire_motor_r": (self.x_motor[1], self.y_m + 36.),
-            "wire_limit_y": (self.xL - 37.5, ly[0]),
+            "wire_limit_y": (self.xL - 34.5, ly[0]),
             "wire_limit_yr": (self.xR + 39., ly[1]),
             "wire_chain_feed": (self.xL - 44., self.y_rear - 17.3),
             "wire_interlock": (self.Lx_in / 2 - 8., self.y_front + 80.),
@@ -791,12 +791,16 @@ class Layout:
             py, pz = oy + KW12["pins"][1], oz - KW12["pin_size"][2]
             px = ox + sign * signal / 2
             x, y = crossings[name]
-            elbow = x if i == 0 else ox + sign * 22.
-            end = (x, y, bay)
             low = self.z_deck + 20.
+            # The west cable angles inboard of the lower Y chain run.
+            approach = ()
+            if i:
+                elbow = ox + sign * 22.
+                approach = ((elbow, py, low), (elbow, y, low))
+            end = (x, y, bay if i else bay - 7.)
             dest = controller(i + 2)
             wire(name, f"{axis.upper()} home-switch cable",
-                 ((px, py, pz), (px, py, low), (elbow, py, low), (elbow, y, low), (x, y, low),
+                 ((px, py, pz), (px, py, low), *approach, (x, y, low),
                   end, *bay_link(end, dest, front + 4. + 6. * i, 47. + 5. * i)),
                  (f"limit_{axis}", "controller"), witnesses=((ox, py, pz), dest), bend=4.)
 
@@ -840,8 +844,9 @@ class Layout:
         pin = (ox + KW12["pins"][1], oy - KW12["pin_size"][2], oz)
         sx, sy, sz = pin[0], pin[1], pin[2] + signal / 2
         ahead, behind = self.y_g0 - 90., self.y_g0 + 43.
+        over_chain = sz + 1.
         wire("wire_limit_x", "X home-switch cable",
-             ((sx, sy, sz), (sx, ahead, sz), (tx, ahead, sz), (tx, behind, sz), (tx, behind, tz), dst),
+             ((sx, sy, sz), (sx, ahead, sz), (tx, ahead, over_chain), (tx, behind, over_chain), (tx, behind, tz), dst),
              ("limit_x", attach), group="gantry", witnesses=(pin, port("limit_x")[1]), bend=4.)
 
         attach, dst, _ = ports["motor_x"]

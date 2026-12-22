@@ -373,11 +373,12 @@ def verify(machine: Machine, budget_s: int = 300) -> dict:
         cad.run_script(path, label="assembly checks", save=design)
         room = homing_room(machine, budget_s)
         report = _verify(machine, design, budget_s)
-        travel, room = chain_travel(machine, obstacles(machine, design, placements(machine)), room)
+        pairs = flexible_pairs(machine)
+        travel, room = chain_travel(machine, obstacles(machine, design, placements(machine)), room, pairs)
         report["homing_room"] = room
         report["chain_travel"] = travel
         report["flexible_clearance"] = flexible_clearance(machine)
-        report["flexible_pairs"] = flexible_pairs(machine)
+        report["flexible_pairs"] = pairs
         report["ok"] &= all(end["ok"] for axis in AXIS for end in room[axis].values())
         report["ok"] &= all(report[key]["ok"] for key in ("chain_travel", "flexible_clearance", "flexible_pairs"))
         return report
