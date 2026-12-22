@@ -1,10 +1,12 @@
 """What must hold for every set of inputs, whoever enters them."""
+import json
 import math
 from itertools import pairwise
+from pathlib import Path
 
 import pytest
 
-from extlaser.layout import BRACKET, BRACKET_WEB_REACH, HINGE_END_INSET_MM, HOME_ROOM_MM, LIMITS, RAIL_BLOCK_LENGTH, Layout, Spec, ceil_to, fill
+from extlaser.layout import BRACKET, BRACKET_WEB_REACH, FRAME_STEP_MM, HINGE_END_INSET_MM, HOME_ROOM_MM, LIMITS, RAIL_BLOCK_LENGTH, Layout, Spec, ceil_to, fill
 from extlaser.parts import merge_rects
 
 
@@ -177,6 +179,44 @@ def test_electronics_fit_in_the_bay(layout):
         headroom = (layout.z_bf - 20.0) if under_bed else layout.z_mid
         assert height <= headroom - (layout.z_base + layout.panel_t), name
         placed.append(rect)
+
+
+@pytest.mark.parametrize(("spec_or_file", "size", "envelope", "electronics"), [
+    (Spec(400, 300, 50, 50), (1120, 585), [1160, 625, 435], [(-463.5, -164, False), (-485, 145, True), (413.5, 142, True)]),
+    (Spec(150, 150, 20, 40), (1170, 435), [1210, 475, 410], [(-488.5, -89, False), (-465, 115, False), (316, 105, False)]),
+    (Spec(1500, 1500, 80, 50), (1835, 1785), [1875, 1825, 465], [(-658.5, -689, False), (-635, 680, False), (632, 667.5, False)]),
+    ("default.json", (1120, 585), [1160, 625, 435], [(-463.5, -164, False), (-485, 145, True), (413.5, 142, True)]),
+    ("k40-size-40w.json", (1020, 485), [1060, 525, 415], [(-413.5, -114, False), (-435, 95, True), (391, 130, False)]),
+    ("bed-600x400-80w.json", (1520, 695), [1560, 735, 470], [(-663.5, -214, False), (-640, 240, False), (573.5, 212.5, False)]),
+])
+def test_electronics_that_fit_keep_the_original_layout(spec_or_file, size, envelope, electronics):
+    spec = spec_or_file
+    if isinstance(spec, str):
+        spec = Spec.from_dict(json.loads((Path(__file__).resolve().parents[1] / "machines" / spec).read_text()))
+    layout = Layout(spec)
+    assert layout.electronics_growth == (0, 0)
+    assert (layout.Lx_in, layout.Ly_in) == size
+    assert layout.summary()["envelope_mm"] == envelope
+    assert layout.electronics() == dict(zip(("controller_octopus", "psu_24v", "psu_laser"), electronics, strict=True))
+
+
+@pytest.mark.parametrize(("spec", "growth"), [
+    (Spec(400, 100, 50, 50), (15, 0)),
+    (Spec(1500, 100, 80, 150), (0, 215)),
+])
+def test_electronics_choose_the_first_feasible_growth(spec, growth):
+    layout = Layout(spec)
+    assert (spec.x_travel, spec.y_travel, spec.z_travel) == (layout.X, layout.Y, layout.Z)
+    assert layout.electronics_growth == growth
+    assert all(delta >= 0 and delta % FRAME_STEP_MM == 0 for delta in growth)
+    assert Layout(spec).electronics() == layout.electronics()
+    start_width, start_depth = layout.Lx_in - growth[0], layout.Ly_in - growth[1]
+    steps = int(sum(growth) / FRAME_STEP_MM)
+    for total in range(steps + 1):
+        earlier = total + 1 if total < steps else int(growth[0] / FRAME_STEP_MM)
+        for x_steps in range(earlier):
+            assert layout._place_electronics(start_width + x_steps * FRAME_STEP_MM,
+                                             start_depth + (total - x_steps) * FRAME_STEP_MM, grown=total > 0) is None
 
 
 def test_tube_guard_clears_what_stands_in_front_of_it(layout):

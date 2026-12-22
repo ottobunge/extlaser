@@ -137,7 +137,12 @@ concave corner:
 * a top ring under the lid.
 
 Below the deck is the electronics bay (104 mm clear); above it the cutting
-chamber. The flat plywood walls screw to the frame's outer faces. Most of
+chamber. The clear width starts with room for the rails and the tube. The
+clear depth starts with 80 mm in front of the bed and room for the tube
+behind it. The electronics can add width or depth to this frame without
+moving the rails or changing the requested travels.
+
+The flat plywood walls screw to the frame's outer faces. Most of
 the front is a door that drops forward and down on two lift-off hinges.
 A 110 mm fixed front strip at the left carries the meter. Both hinge
 centres sit 105 mm in from their respective ends of the moving door, with
@@ -269,6 +274,13 @@ duct upward from the existing 102 mm rear cutout to clear the deck and
 rear rail. The duct to the blower and the blower itself sit outside the
 machine and are listed in the BOM.
 
+If the west cradle's upright extends into the centred plenum, the layout
+uses a 75 mm internal duct and a narrower plenum, offset toward the right
+to clear the upright by at least 4 mm sideways. The smaller duct seat is
+lower so the duct clears the underside of the tube. The guard clearance
+and rear cutout follow the exhaust centreline. A tapered collar still
+accepts a 100 mm external duct.
+
 The Y motors and both Y home switches route through the deck to the
 controller bay. The X motor and X home switch feed into the Y carrier.
 The Z motor and Z home switch feed into the X carrier and cross to the
@@ -328,7 +340,13 @@ Three boxes stand on the base panel and take the first free floor area in this
 order: left of the bed, right of it, under it (less headroom), in front of it
 (shallow).  The controller (153 x 92 x 17) and the 24 V PSU (200 x 110 x 30)
 are placed first, the laser PSU (its class's envelope) last, near the tube's
-HV end.  If nothing fits the build stops and says so: enlarge the work area.
+HV end. The laser PSU tries the right bay before the left. If any box
+fails to fit, the generator tries frame sizes in order of total added
+width and depth in 5 mm steps, trying more depth first on ties. Width
+growth moves both side walls out equally and depth growth moves the front
+wall forward. Candidate layouts for a grown frame reserve the area by
+the bed brackets and the front cable crossings when the laser PSU uses
+the front strip. The first size that holds all three boxes sets the envelope.
 
 ## Tube current meter
 

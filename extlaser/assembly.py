@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass
 
 from .dsl import ROT, axis_angle
-from .layout import AIR, AZ15, CHAIN, EXHAUST, FOOT, LASER_LEAD_OD, METER, MOTOR_CABLE_OD, SIGNAL_CABLE_OD, WATER, Layout, Point, ceil_to
+from .layout import AIR, AZ15, CHAIN, FOOT, LASER_LEAD_OD, METER, MOTOR_CABLE_OD, SIGNAL_CABLE_OD, WATER, Layout, Point, ceil_to
 
 C45 = math.sqrt(0.5)
 
@@ -124,7 +124,7 @@ class Assembly:
                 offset = WATER["bore"] / 2
                 points = ((start[0] + offset, start[1], start[2]), (end[0] + offset, end[1], end[2]))
             elif route.name == "exhaust_duct":
-                r = (EXHAUST["od"] - EXHAUST["wall"]) / 2
+                r = (route.diameter - route.wall) / 2
                 points = ((start[0] + r, start[1], start[2]), (end[0] + r, end[1], end[2]))
             else:
                 start_r = AIR["bore"] / 2 if route.ends[0] == "air_bulkhead" else AIR["od"] / 2

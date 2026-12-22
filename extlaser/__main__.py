@@ -14,9 +14,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from itertools import product
 from pathlib import Path
 
-from .layout import LIMITS, Spec
+from .layout import LIMITS, TUBE_DEFAULTS, Spec
 
 
 def _spec(args: argparse.Namespace) -> Spec:
@@ -36,7 +37,10 @@ def show(args: argparse.Namespace) -> int:
     parts = all_parts(layout)
     counts = assembly.counts()
     print(f"{layout.X:g} x {layout.Y:g} x {layout.Z:g} mm work area, {spec.tube_power} W tube ({layout.T:g} x {layout.D:g} mm)")
-    print(f"envelope {layout.Lx_o:g} x {layout.Ly_o:g} x {layout.H:g} mm; clear inside {layout.Lx_in:g} x {layout.Ly_in:g} x {layout.H_in:g}")
+    print(f"envelope {layout.Lx_o:g} x {layout.Ly_o:g} x {layout.standing_height:g} mm; clear inside {layout.Lx_in:g} x {layout.Ly_in:g} x {layout.H_in:g}")
+    dx, dy = layout.electronics_growth
+    if dx or dy:
+        print(f"The frame adds {dx:g} mm in X and {dy:g} mm in Y to make room for the electronics.")
     print(f"bed surface {layout.z_bed:g} mm, beam {layout.z_beam:g} mm, belt lengths {layout.belt_length:g} / {layout.belt_length_y:g} mm")
     ex = layout.summary()["extrusion_metres"]
     print(f"{len(layout.members)} extrusion members ({ex['2020']:.2f} m of 2020, {ex['2040']:.2f} m of 2040), {len(layout.brackets)} corner brackets, {len(parts)} distinct parts, {sum(counts.values())} placements")
@@ -46,6 +50,37 @@ def show(args: argparse.Namespace) -> int:
     for name, (x, y, turned) in layout.electronics().items():
         print(f"  {name}: centred at x = {x:g}, y = {y:g}{' turned 90 degrees' if turned else ''}")
     return 0
+
+
+def matrix(_args: argparse.Namespace) -> int:
+    """Construct the parts and assembly at the published grid points without CAD."""
+    from .build import Machine
+
+    xs = (100, 150, 200, 300, 400, 500, 600, 800, 1000, 1200, 1500)
+    ys = (100, 150, 200, 300, 400, 600, 800, 1000, 1200, 1500)
+    zs = (10, 20, 30, 50, 60, 80)
+    grown = passed = failed = 0
+    maxima: list[tuple[float, str]] = [(0., ""), (0., "")]
+    for dimensions in product(xs, ys, zs, TUBE_DEFAULTS):
+        x, y, z, watts = dimensions
+        label = f"{x} x {y} x {z} mm, {watts} W"
+        try:
+            machine = Machine(Spec(*dimensions), "build")
+        except Exception as error:
+            message, _, _ = str(error).partition("\n")
+            print(f"FAIL {label}: {message}")
+            failed += 1
+            continue
+        passed += 1
+        growth = machine.layout.electronics_growth
+        grown += any(growth)
+        for i, delta in enumerate(growth):
+            if delta > maxima[i][0]:
+                maxima[i] = (delta, label)
+    print(f"Constructed {passed} of {passed + failed} specs; {failed} failed; {grown} required frame growth.")
+    for axis, (delta, label) in zip("XY", maxima, strict=True):
+        print(f"Largest {axis} growth: {delta:g} mm" + (f" at {label}" if label else ""))
+    return int(bool(failed))
 
 
 def build(args: argparse.Namespace) -> int:
@@ -85,8 +120,9 @@ def main(argv: list[str] | None = None) -> int:
             sub.add_argument("--jobs", type=int, default=4, help="parts modelled at once")
             sub.add_argument("--no-verify", action="store_true", help="skip the travel and interference checks")
             sub.add_argument("--no-render", action="store_true", help="skip the pictures")
+    commands.add_parser("matrix", help="construct 4,620 machines without CAD to check the spec grid")
     args = parser.parse_args(argv)
-    return {"build": build, "show": show}[args.command](args)
+    return {"build": build, "show": show, "matrix": matrix}[args.command](args)
 
 
 if __name__ == "__main__":

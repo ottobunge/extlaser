@@ -16,6 +16,7 @@ from .layout import (
     BRACKET,
     BULKHEAD,
     CHAIN,
+    CRADLE_UPRIGHT_HALF,
     DECK_CABLE_HOLE,
     EXHAUST,
     FOOT,
@@ -747,7 +748,7 @@ def tube_cradle(L: Layout) -> Part:
     r, zc = L.r, L.z_beam - L.z_deck
     s = Script("Tube cradle")
     s.box("cradle", (-20, -(r + 18), 0), (40, 2 * r + 36, 6))
-    s.box("plate", (-3, -(r + 8), 0), (6, 2 * r + 16, zc + r + 4))
+    s.box("plate", (-CRADLE_UPRIGHT_HALF, -(r + 8), 0), (2 * CRADLE_UPRIGHT_HALF, 2 * r + 16, zc + r + 4))
     s.join("cradle", ["plate"])
     s.cut_cyl("cradle", (-5, 0, zc), 10.0, 2 * r, axis="X")  # the saddle: the tube's own diameter, so it rests in it
     s.cut_box("cradle", (-5, -r, zc), (10.0, 2 * r, r + 5.0))  # open at the top: the tube drops in, a strap holds it
@@ -1191,7 +1192,7 @@ def exhaust_plenum(L: Layout) -> Part:
     s = Script(title)
     e = EXHAUST
     stations = L.exhaust_plenum()
-    half, wall = e["plenum_width"] / 2, e["plenum_wall"]
+    half, wall = L.exhaust_plenum_width / 2, e["plenum_wall"]
     last, up, _ = stations[-1]
     normal = (0., up[2], -up[1])
     lip = e["plenum_plate"]
@@ -1207,7 +1208,7 @@ def exhaust_plenum(L: Layout) -> Part:
     inner = profile((mouth, *stations[1:-1], (inner_end, up, stations[-1][2])), wall)
     for name, points, breadth in (("plenum", outer, 2 * half), ("inside", inner, 2 * (half - wall))):
         s.add("sketch.create", name=name, plane={
-            "origin": (-breadth / 2, 0., 0.), "x_dir": (0., 1., 0.), "y_dir": (0., 0., 1.),
+            "origin": (L.exhaust_x - breadth / 2, 0., 0.), "x_dir": (0., 1., 0.), "y_dir": (0., 0., 1.),
         })
         s.add("sketch.line", points=points, closed=True)
         s.add("sketch.finish")
@@ -1215,10 +1216,10 @@ def exhaust_plenum(L: Layout) -> Part:
     s.add("solid.combine", target="plenum", tools=["inside"], operation="cut")
     tool = tuple(p - v for p, v in zip(inner_end, normal, strict=True))
     s.add("solid.cylinder", body_name="outlet", base=tool, axis=normal,
-          height=lip + 2., diameter=e["collar_bore"])
+          height=lip + 2., diameter=e["collar_bore"] - L.exhaust_reduction)
     s.add("solid.combine", target="plenum", tools=["outlet"], operation="cut")
-    lo = (-half, min(y for y, _ in outer), min(z for _, z in outer))
-    hi = (half, max(y for y, _ in outer), max(z for _, z in outer))
+    lo = (L.exhaust_x - half, min(y for y, _ in outer), min(z for _, z in outer))
+    hi = (L.exhaust_x + half, max(y for y, _ in outer), max(z for _, z in outer))
     return _part("exhaust_plenum", title, "purchased", "PUR-EXHAUST-PLENUM",
                  "Formed 1 mm sheet exhaust intake from the bed tray", s, "plenum", ALU,
                  material="aluminium", bbox=(lo, hi))
@@ -1229,23 +1230,22 @@ def exhaust_collar(L: Layout) -> Part:
     e = EXHAUST
     title = "Rear exhaust collar"
     s = Script(title)
-    zin = L.exhaust_path()[-1].end[2]
-    zout = L.z_deck + e["rear_height"]
-    inside = L.y_rear + 9.
-    y = L.rear_panel_y
+    _, inside, zin = L.exhaust_path()[-1].end
+    x, y, zout = L.exhaust_outlet()
     d, bore = e["collar_od"], e["collar_bore"]
-    sections = [_duct_section(s, name, (0., at, z), d, bore)
-                for name, at, z in (("duct", inside, zin), ("sheet", y, zout))]
+    reduction = L.exhaust_reduction
+    sections = [_duct_section(s, "duct", (x, inside, zin), d - reduction, bore - reduction),
+                _duct_section(s, "sheet", (x, y, zout), d, bore)]
     s.add("solid.loft", sections=sections, body_name="collar")
     t = L.panel_t
-    s.cyl("neck", (0., y, zout), t + 21., d, "Y")
-    s.cut_cyl("neck", (0., y - 1., zout), t + 23., bore, "Y")
-    s.cyl("flange", (0., y + t, zout), 2., 118., "Y")
-    s.cut_cyl("flange", (0., y + t - 1., zout), 4., bore, "Y")
+    s.cyl("neck", (x, y, zout), t + 21., d, "Y")
+    s.cut_cyl("neck", (x, y - 1., zout), t + 23., bore, "Y")
+    s.cyl("flange", (x, y + t, zout), 2., 118., "Y")
+    s.cut_cyl("flange", (x, y + t - 1., zout), 4., bore, "Y")
     s.join("collar", ["neck", "flange"])
     return _part("exhaust_collar", title, "purchased", "PUR-EXHAUST-COLLAR",
                  "100 mm exhaust collar with offset inner seat", s, "collar", ALU, material="aluminium",
-                 bbox=((-59., inside, zout - 59.), (59., y + t + 21., zin + d / 2)))
+                 bbox=((x - 59., inside, zout - 59.), (x + 59., y + t + 21., max(zout + 59., zin + (d - reduction) / 2))))
 
 
 # ---------------------------------------------------------------- sheet parts
@@ -1485,7 +1485,8 @@ def panels(L: Layout) -> list[Part]:
 
     # Rear: local x runs against world x; local y = world z.
     rh = [(x, y, 4.5) for x, y in fix["rear"]]
-    rh.append((Lo / 2, zd + EXHAUST["rear_height"], EXHAUST["opening"]))  # existing exhaust cutout
+    exhaust_x, _, exhaust_z = L.exhaust_outlet()
+    rh.append((Lo / 2 - exhaust_x, exhaust_z, EXHAUST["opening"]))
     rh.append((Lo - Li / 2 - 80.0, 60.0, 30.0))  # mains gland
     rh += [(Lo / 2 - x, z, BULKHEAD["hole"]) for (x, _, z), _ in L.bulkheads().values()]
     out.append(panel("rear_panel", "Rear panel", "PNL-REAR", "Rear panel with the exhaust flange", Lo, H, holes=rh, t=t, material=f"{t:g} mm plywood"))

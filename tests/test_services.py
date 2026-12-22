@@ -72,10 +72,26 @@ def test_wiring_penetrations_and_exhaust_opening_follow_the_layout(layout):
         assert any(p == pytest.approx((x - deck.translate[0], y - deck.translate[1])) for p in circles)
     outlet = [command["params"]["center"] for command in parts["rear_panel"].script["commands"]
               if command["command"] == "sketch.circle.center" and command["params"]["diameter"] == EXHAUST["opening"]]
-    assert outlet == [[layout.Lx_o / 2, layout.z_deck + EXHAUST["rear_height"]]]
+    x, _, z = layout.exhaust_outlet()
+    assert outlet == [[layout.Lx_o / 2 - x, z]]
     duct = next(route for route in layout.service_routes() if route.name == "exhaust_duct")
     assert len(duct.path) == 3 and duct.path[1].through is not None
     assert duct.path[0].start == layout.exhaust_plenum()[-1][0]
+
+
+@pytest.mark.parametrize("spec", [Spec(100, 100, 10, 40), Spec(100, 1500, 20, 130)])
+def test_narrow_exhaust_clears_the_west_cradle(spec):
+    layout = Layout(spec)
+    wide = Layout(Spec(150, spec.y_travel, spec.z_travel, spec.tube_power))
+    assert wide.exhaust_x == 0
+    assert wide.exhaust_diameter == EXHAUST["od"]
+    assert layout.exhaust_diameter == 75
+    assert layout.exhaust_x - layout.exhaust_plenum_width / 2 - (layout.cradles[0] + 3) == 4
+    assert layout.exhaust_path()[-1].end[2] == wide.exhaust_path()[-1].end[2] - 12.5
+    left, _, right, _ = layout.exhaust_guard_opening()
+    assert left < layout.exhaust_x - layout.exhaust_plenum_width / 2
+    assert right > layout.exhaust_x + layout.exhaust_plenum_width / 2
+    test_wiring_penetrations_and_exhaust_opening_follow_the_layout(layout)
 
 
 @pytest.mark.parametrize("x", [400., 550., 571., 571.6, 590., 1478.01, 1500.])

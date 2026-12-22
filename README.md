@@ -27,9 +27,10 @@ task build -- --x 600 --y 400 --z 80 --power 80
 | `tube_power` | the sealed CO2 tube's class: its length and diameter, and its PSU's size | 40, 50, 60, 80, 100, 130, 150 W |
 | `panel_t` | the plywood thickness (walls, deck, base, door) | 3 .. 12 mm |
 
-In the spec matrix, the smallest Y travel that fits the electronics is
-100 mm for each tube power (40, 50, 60, 80, 100, 130 and 150 W), depending
-on X. At 300 mm of Y travel every tested X size fits at all seven powers.
+Y travel can be as short as 100 mm at every tube power. If the electronics
+do not fit the starting frame, the generator grows the enclosure in 5 mm
+steps while keeping the requested travels. `task show` reports the added
+width and depth.
 
 Three machines are in [`machines/`](machines): the default 400 x 300 x 50 mm with a 50 W tube, a 300 x 200 x 30 mm with a 40 W tube, and a 600 x 400 x 80 mm with an 80 W tube.
 
@@ -83,6 +84,10 @@ the meter placement and representative lead routing. The BOM lists wire lengths 
 > Even the return circuit can become hazardous under fault conditions.
 
 ## How it is checked
+
+`python -m extlaser matrix` constructs the parts and assembly data for 4,620
+combinations of X, Y, Z and tube power without the CAD kernel. It prints
+each failing spec and exits with an error if any fail.
 
 `task test` runs the generator's own tests on six machine sizes without CAD: the layout's constraints, every sheet outline, every rotation, the frame's boxes against each other, the door's window clear of the frame behind it.
 
