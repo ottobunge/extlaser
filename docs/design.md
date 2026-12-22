@@ -247,9 +247,12 @@ a side barb on the air nozzle. The 15.8 mm nozzle spigot fits into the
 lens tube. The CAD assumes a 4 mm hose barb on the nozzle's side.
 
 The chains use the Murrplastik MP15 020 R38 envelope, 15 × 20 mm inside
-and 19 × 28 mm outside. Both fold upward with their fixed ends low and their moving
-ends high. The fixed brackets use T-nuts at the rear frame and the rear
-face of the beam. The moving brackets fasten to the left Y joint plate
+and 19 × 28 mm outside. Both fold upward with the fixed ends low and the
+moving ends high. The X anchor sits inboard of the X motor plate, and
+the lower run clears the Y motors at the rear of travel. The fixed
+brackets use T-nuts at the rear frame and the rear face of the beam.
+The cut lengths round up to whole 26 mm links and reserve at least 20 mm
+of straight return at the home overtravel considered in the layout. The moving brackets fasten to the left Y joint plate
 and the head carrier. Fit the selected chains' end hardware to the
 printed brackets, and check clearance and strain relief through travel.
 The chain envelopes stand in for the hose inside them. Hose lengths in

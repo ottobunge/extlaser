@@ -4,7 +4,7 @@ import math
 import pytest
 
 from extlaser.assembly import Assembly
-from extlaser.layout import BULKHEAD, CHAIN, DECK_CABLE_HOLE, EXHAUST
+from extlaser.layout import BULKHEAD, CHAIN, CHAIN_HOME_ALLOWANCE, DECK_CABLE_HOLE, EXHAUST
 from extlaser.parts import all_parts
 from extlaser.verify import _flexible_result
 
@@ -49,9 +49,14 @@ def test_drag_chain_length_reaches_both_limits(layout):
         r = CHAIN["radius"]
         assert bend.length == pytest.approx(math.pi * r)
         assert low.start == chain.fixed and high.end == chain.moving
-        assert high.length - chain.travel / 4 == pytest.approx(CHAIN["end_run"])
-        assert low.length - chain.travel / 4 > 0
+        assert chain.length % CHAIN["pitch"] == 0
         assert bend.end[2] - bend.start[2] == 2 * r
+        minimum = -chain.travel / 2 - CHAIN_HOME_ALLOWANCE[chain.axis]
+        for position in (minimum, 0., chain.travel / 2 + CHAIN_HOME_ALLOWANCE[chain.axis]):
+            path = chain.path_at(position, other=10)
+            assert sum(segment.length for segment in path) == pytest.approx(chain.length)
+            assert path[-1].length >= CHAIN["end_run"]
+            assert path[-1].end[chain.axis] == pytest.approx(chain.moving[chain.axis] + position)
 
 
 def test_wiring_penetrations_and_exhaust_opening_follow_the_layout(layout):

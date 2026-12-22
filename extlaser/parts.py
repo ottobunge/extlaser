@@ -1138,7 +1138,8 @@ def service_tube(route: TubeRoute) -> Part:
 def drag_chain(axis: str, chain: DragChain) -> Part:
     """Sweep the hollow envelope of the chain links around the return bend."""
     name = f"chain_{axis}"
-    desc = f"{axis.upper()} drag chain, 15 x 20 mm inside, R38, {chain.length:.1f} mm"
+    links = round(chain.length / CHAIN["pitch"])
+    desc = f"{axis.upper()} drag chain, 15 x 20 mm inside, R38, {links} links, {chain.length:g} mm"
     s = Script(desc)
     path = s.path3d("route", chain.path)
     w, h = CHAIN["width"] / 2, CHAIN["height"] / 2

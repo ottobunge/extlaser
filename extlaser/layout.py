@@ -86,7 +86,8 @@ AIR = {"od": 6.0, "bore": 4.0, "radius": 8.0, "nozzle_z": -17.0, "nozzle_reach":
 BULKHEAD = {"hole": 13.0, "shank": 12.0, "flange": 18.0, "flange_t": 3.0, "barb": 11.0}
 # Murrplastik MP15 020 R38 carrier, with a 15 x 20 opening.
 CHAIN = {"radius": 38.0, "width": 28.0, "height": 19.0, "inside_width": 20.0,
-         "inside_height": 15.0, "end_run": 12.0, "lug": 7.0}
+         "inside_height": 15.0, "pitch": 26.0, "end_run": 20.0, "lug": 7.0}
+CHAIN_HOME_ALLOWANCE = (12.0, 32.0)  # X west, Y front, beyond software travel
 CHAIN_LUG_BORE = 6.5
 EXHAUST = {"od": 100.0, "wall": 0.5, "opening": 102.0, "radius": 100.0,
            "rear_height": 45.0, "seat_rise": 14.0, "collar_od": 101.5, "collar_bore": 98.0,
@@ -164,23 +165,39 @@ class DragChain:
     axis: int
 
     @property
-    def path(self) -> tuple[PathSegment, ...]:
-        """Run towards the low coordinate, fold up, come back to the carrier.
+    def length(self) -> float:
+        """Installed length in whole MP15 links, with room for the front/west overrun."""
+        span = self.fixed[self.axis] - self.moving[self.axis] + self.travel / 2
+        minimum = span + math.pi * CHAIN["radius"] + 2 * CHAIN["end_run"] + CHAIN_HOME_ALLOWANCE[self.axis]
+        return ceil_to(minimum, CHAIN["pitch"])
 
-        At the forward/west limit the return run has the termination allowance;
-        each mm of carriage motion then shifts the arc by half a millimetre.
-        """
+    def runs(self, value: float) -> tuple[float, float]:
+        """Lower and upper straight lengths at the chain's own joint value."""
+        span = self.fixed[self.axis] - self.moving[self.axis] - value
+        straight = self.length - math.pi * CHAIN["radius"]
+        return (straight + span) / 2, (straight - span) / 2
+
+    def path_at(self, value: float = 0., other: float = 0.) -> tuple[PathSegment, ...]:
+        """Redraw the constant-length return at the joint pose, in world coordinates."""
         r = CHAIN["radius"]
-        tangent = self.moving[self.axis] - self.travel / 4 - CHAIN["end_run"]
-        bottom, top, bend = list(self.fixed), list(self.moving), list(self.fixed)
-        bottom[self.axis] = top[self.axis] = tangent
-        bend[self.axis], bend[2] = tangent - r, self.fixed[2] + r
+        lower, upper = self.runs(value)
+        if min(lower, upper) <= 0.:
+            raise ValueError(f"{'XY'[self.axis]} chain has no straight run at {value:g} mm")
+        fixed, moving = list(self.fixed), list(self.moving)
+        if self.axis == 0:
+            fixed[1] += other
+            moving[1] += other
+        moving[self.axis] += value
+        bottom, top, bend = fixed.copy(), moving.copy(), fixed.copy()
+        bottom[self.axis] -= lower
+        top[self.axis] = bottom[self.axis]
+        bend[self.axis], bend[2] = bottom[self.axis] - r, fixed[2] + r
         low, high, mid = tuple(bottom), tuple(top), tuple(bend)
-        return line(self.fixed, low), PathSegment(low, high, math.pi * r, mid), line(high, self.moving)
+        return line(tuple(fixed), low), PathSegment(low, high, math.pi * r, mid), line(high, tuple(moving))
 
     @property
-    def length(self) -> float:
-        return sum(segment.length for segment in self.path)
+    def path(self) -> tuple[PathSegment, ...]:
+        return self.path_at()
 
 
 @dataclass(frozen=True)
@@ -553,12 +570,12 @@ class Layout:
         return self.y_rear + 20.0
 
     def chains(self) -> dict[str, DragChain]:
-        x_z = self.z_gt + 8.5
+        x_z = self.z_gt + 16.5
         y_z = self.z_deck + 19.0
         lift = 2 * CHAIN["radius"]
         x_y, y_x = self.y_g0 + 29.4, self.xL - 54.0
         return {
-            "x": DragChain((self.gx1 - 5.0, x_y, x_z), (0., x_y, x_z + lift), self.X, 0),
+            "x": DragChain((self.x_motor[1] - 56.0, x_y, x_z), (0., x_y, x_z + lift), self.X, 0),
             "y": DragChain((y_x, self.y_rear - 26.0, y_z), (y_x, self.y_g0 + 18.0, y_z + lift), self.Y, 1),
         }
 
@@ -825,7 +842,7 @@ class Layout:
         tx, _, tz = dst
         bend_y = self.y_g0 + 55.
         run_z = max(self.z_gt + 49., self.z_beam + 16.)
-        east = sx + 23.
+        east = sx + 13.
         wire("wire_chain_bridge", "X-to-Y carrier harness",
              (src, (east, sy, sz), (east, sy, run_z), (east, bend_y, run_z),
               (tx, bend_y, run_z), (tx, bend_y, tz), dst),
@@ -894,7 +911,7 @@ class Layout:
         air_rear = ((ax, ay - BULKHEAD["barb"], az), (ax, y_elbow, az), (yx, y_elbow, yz), y_end)
         yx, yy, yz = chains["y"].moving
         xx, xy, xz = chains["x"].fixed
-        crossover_y, crossover_z, crossover_x = self.y_g0 + 58., xz + 22., xx + 31.
+        crossover_y, crossover_z, crossover_x = self.y_g0 + 58., xz + 22., xx + 23.
         air_bridge = ((yx, yy + lug, yz), (yx, crossover_y, yz),
                       (yx, crossover_y, crossover_z), (crossover_x, crossover_y, crossover_z),
                       (crossover_x, xy, xz), (xx + lug, xy, xz))
